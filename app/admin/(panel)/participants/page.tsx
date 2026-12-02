@@ -21,10 +21,12 @@ export default async function Page({ searchParams }: Props) {
   let athletes: Participant[];
   // В сообщение для телеги — только оплатившие, независимо от фильтра таблицы
   let paidAthletes: Participant[];
+  let paidGroups: Participant[];
   try {
-    [athletes, paidAthletes] = await Promise.all([
+    [athletes, paidAthletes, paidGroups] = await Promise.all([
       getParticipants('athlete', paidToBool(paid)),
       getParticipants('athlete', true),
+      getParticipants('group', true),
     ]);
   } catch (e) {
     console.error('[admin/participants]', e);
@@ -38,8 +40,11 @@ export default async function Page({ searchParams }: Props) {
         hint={hint}
         count={<LiveCount total={athletes.length} />}
         filters={filter}
-        actions={paidAthletes.length > 0 && (
-          <CopyButton text={athletesMessage(paidAthletes)} label={`Копировать сообщение · ${paidAthletes.length} оплатили`} />
+        actions={paidAthletes.length + paidGroups.length > 0 && (
+          <CopyButton
+            text={athletesMessage(paidAthletes, paidGroups)}
+            label={`Копировать сообщение · ${paidAthletes.length} оплатили${paidGroups.length ? ` + ${paidGroups.length} ${plural(paidGroups.length, 'группа', 'группы', 'групп')}` : ''}`}
+          />
         )}
       >
         {athletes.length === 0 ? <AdminEmpty text={paid === 'all' ? 'Пока никто не зарегистрировался' : 'По этому фильтру никого'} /> : (
