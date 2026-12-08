@@ -60,3 +60,14 @@ export function athletesMessage(athletes: AthleteLike[], groups: GroupLike[] = [
     ...list('Группы, без оружия', rowsOf(groups, 'empty', groupName)),
   ].join('\n');
 }
+
+// Список зрителей для того же канала: только ФИО, без контактов и денег.
+export function spectatorsMessage(spectators: { fullName: string }[]): string {
+  const n = spectators.length;
+  return [
+    `**Легенды Тайцзи II — зрители**`,
+    `__19 декабря, Москва · ${n} ${plural(n, 'зритель', 'зрителя', 'зрителей')}__`,
+    '',
+    ...spectators.map((s, i) => `${i + 1}. ${s.fullName}`),
+  ].join('\n');
+}

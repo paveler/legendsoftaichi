@@ -1,6 +1,9 @@
 import { getParticipants, type Participant } from '@/lib/participants';
 import { rub } from '@/lib/registration';
+import { plural } from '@/lib/plural';
+import { spectatorsMessage } from '@/lib/telegram-message';
 import Contacts from '../contacts';
+import CopyButton from '../copy-button';
 import AdminPage, { AdminEmpty, AdminError } from '../admin-page';
 import { ADMIN_NAV } from '../nav';
 import EditRequest from '../edit-request';
@@ -16,8 +19,13 @@ export default async function Page({ searchParams }: Props) {
   const paid = parsePaid((await searchParams).paid);
   const filter = <PaidFilter path="/admin/spectators" current={paid} />;
   let spectators: Participant[];
+  // В сообщение — только оплатившие, независимо от фильтра таблицы
+  let paidSpectators: Participant[];
   try {
-    spectators = await getParticipants('spectator', paidToBool(paid));
+    [spectators, paidSpectators] = await Promise.all([
+      getParticipants('spectator', paidToBool(paid)),
+      getParticipants('spectator', true),
+    ]);
   } catch (e) {
     console.error('[admin/spectators]', e);
     return <AdminPage title={title} hint={hint} filters={filter}><AdminError text="Не удалось загрузить зрителей из Directual" /></AdminPage>;
@@ -25,7 +33,18 @@ export default async function Page({ searchParams }: Props) {
 
   return (
     <RemovalProvider>
-      <AdminPage title={title} hint={hint} count={<LiveCount total={spectators.length} />} filters={filter}>
+      <AdminPage
+        title={title}
+        hint={hint}
+        count={<LiveCount total={spectators.length} />}
+        filters={filter}
+        actions={paidSpectators.length > 0 && (
+          <CopyButton
+            text={spectatorsMessage(paidSpectators)}
+            label={`Копировать список · ${paidSpectators.length} ${plural(paidSpectators.length, 'оплатил', 'оплатили', 'оплатили')}`}
+          />
+        )}
+      >
         {spectators.length === 0 ? <AdminEmpty text={paid === 'all' ? 'Пока никто не зарегистрировался' : 'По этому фильтру никого'} /> : (
           <div className="adm-table-wrap">
             <table className="adm-table">
