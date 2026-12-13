@@ -30,7 +30,3 @@ export default function PaidFilter({ path, current }: { path: string; current: P
     </div>
   );
 }
-
-export function PaidBadge({ paid }: { paid: boolean }) {
-  return <span className={`adm-paid ${paid ? 'yes' : 'no'}`}>{paid ? 'Оплачено' : 'Не оплачено'}</span>;
-}

@@ -3,12 +3,15 @@
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { Participant } from '@/lib/participants';
-import type { FormType } from '@/lib/registration';
-import { updateRequest } from './actions';
+import { feeOf, MAX_FORMS, MAX_MEMBERS, MAX_PER_TYPE, rub, type FormType, type Role } from '@/lib/registration';
+import type { PaidParam } from './paid-filter';
+import { createRequest, updateRequest } from './actions';
 
-// «Изменить» в строке заявки: модалка с полями заявки по роли. Сохраняем через POST в getparticipants
-// (id + data), потом перезапрашиваем страницу. Добавлять/убирать формы и участников нельзя — от их числа
-// зависит взнос, а сумму правка не трогает
+// При правке количество выступлений и участников фиксировано, чтобы не менять взнос.
+type Props = { p: Participant } | { role: Role; filter: PaidParam };
+
+const addLabels = { athlete: 'Добавить участника', group: 'Добавить группу', spectator: 'Добавить зрителя' };
+
 type Draft = {
   fullName: string; email: string; phone: string; age: string; school: string; experience: string;
   forms: { type: FormType; description: string }[];
@@ -26,24 +29,37 @@ const toDraft = (p: Participant): Draft => ({
   members: (p.members ?? []).map((m) => ({ fullName: m.fullName ?? '', age: m.age ? String(m.age) : '' })),
 });
 
+function newDraft(role: Role): Draft {
+  return {
+    fullName: '', email: '', phone: '', age: '', school: '', experience: '',
+    forms: role === 'spectator' ? [] : [{ type: 'empty', description: '' }],
+    members: role === 'group' ? [{ fullName: '', age: '' }] : [],
+  };
+}
+
 const ERRORS: Record<string, string> = {
+  forms: `Не больше ${MAX_PER_TYPE} форм каждого типа`,
   'forms.weapon': 'С оружием — не больше 3 форм',
   'forms.empty': 'Без оружия — не больше 3 форм',
 };
 
-export default function EditRequest({ p }: { p: Participant }) {
+export default function EditRequest(props: Props) {
+  const p = 'p' in props ? props.p : undefined;
+  const role = 'role' in props ? props.role : props.p.role;
+  const initialDraft = () => p ? toDraft(p) : newDraft(role);
+  const [isPaid, setIsPaid] = useState(false);
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
-  const [draft, setDraft] = useState<Draft>(() => toDraft(p));
+  const [draft, setDraft] = useState<Draft>(initialDraft);
   const [invalid, setInvalid] = useState<Set<string>>(new Set());
   const [state, setState] = useState<'idle' | 'saving' | 'failed'>('idle');
   const [saved, setSaved] = useState(false);
 
-  const role = p.role;
   const cls = (key: string) => (invalid.has(key) ? 'invalid' : undefined);
 
   function open() {
-    setDraft(toDraft(p));
+    setDraft(initialDraft());
+    setIsPaid(false);
     setInvalid(new Set());
     setState('idle');
     setSaved(false);
@@ -59,16 +75,17 @@ export default function EditRequest({ p }: { p: Participant }) {
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (state === 'saving') return;
     setState('saving');
-    const res = await updateRequest(p.id, p.raw, {
-      ...draft,
-      age: Number(draft.age),
-      members: draft.members.map((m) => ({ ...m, age: Number(m.age) })),
-    });
+    const request = p ? updateRequest(p.id, p.raw, draft) : createRequest({ ...draft, role }, isPaid);
+    const res = await request.catch(() => ({ ok: false as const, errors: [] }));
     if (res.ok) {
       setSaved(true);
       dialog.current?.close();
-      router.refresh();
+      setState('idle');
+      if ('filter' in props && props.filter !== 'all' && (props.filter === 'yes') !== isPaid) {
+        router.replace(isPaid ? window.location.pathname : '?paid=no', { scroll: false });
+      }
       return;
     }
     setInvalid(new Set(res.errors ?? []));
@@ -79,11 +96,14 @@ export default function EditRequest({ p }: { p: Participant }) {
 
   return (
     <>
-      <button type="button" className="adm-send" onClick={open}>{saved ? 'Сохранено ✓' : 'Изменить'}</button>
+      <button type="button" className={p ? 'adm-send' : 'adm-btn'} onClick={open} disabled={state === 'saving'}>
+        {p ? (saved ? 'Сохранено ✓' : 'Изменить') : addLabels[role]}
+      </button>
+      {!p && saved && <span className="adm-ok" role="status">Заявка создана ✓</span>}
       <dialog ref={dialog} className="adm-modal" onClick={(e) => { if (e.target === dialog.current) dialog.current?.close(); }}>
         <form onSubmit={onSubmit} noValidate>
           <header>
-            <h2>{role === 'group' ? 'Группа' : role === 'athlete' ? 'Участник' : 'Зритель'}{p.orderNum && <small>№ {p.orderNum}</small>}</h2>
+            <h2>{role === 'group' ? 'Группа' : role === 'athlete' ? 'Участник' : 'Зритель'}{p?.orderNum && <small>№ {p.orderNum}</small>}</h2>
             <button type="button" className="adm-cancel" onClick={() => dialog.current?.close()} aria-label="Закрыть">✕</button>
           </header>
 
@@ -133,8 +153,18 @@ export default function EditRequest({ p }: { p: Participant }) {
                     ))}
                   </div>
                   <input value={f.description} onChange={(e) => setForm(i, { description: e.target.value })} className={cls(`forms.${i}`)} placeholder="Название формы" />
+                  {!p && draft.forms.length > 1 && (
+                    <button type="button" className="adm-cancel" aria-label={`Убрать форму ${i + 1}`}
+                      onClick={() => setDraft({ ...draft, forms: draft.forms.filter((_, j) => j !== i) })}>✕</button>
+                  )}
                 </div>
               ))}
+              {!p && draft.forms.length < MAX_FORMS && (
+                <button type="button" className="adm-send" onClick={() => {
+                  const type = draft.forms.filter((f) => f.type === 'empty').length < MAX_PER_TYPE ? 'empty' : 'weapon';
+                  setDraft({ ...draft, forms: [...draft.forms, { type, description: '' }] });
+                }}>+ Добавить форму</button>
+              )}
               {typeErrors.map((t) => <p key={t} className="adm-fail">{t}</p>)}
             </fieldset>
           )}
@@ -147,15 +177,34 @@ export default function EditRequest({ p }: { p: Participant }) {
                   <span className="muted">{i + 1}</span>
                   <input value={m.fullName} onChange={(e) => setMember(i, { fullName: e.target.value })} className={cls(`members.${i}.fullName`)} placeholder="Имя и фамилия" />
                   <input type="number" inputMode="numeric" value={m.age} onChange={(e) => setMember(i, { age: e.target.value })} className={cls(`members.${i}.age`)} placeholder="Возраст" />
+                  {!p && draft.members.length > 1 && (
+                    <button type="button" className="adm-cancel" aria-label={`Убрать участника ${i + 1}`}
+                      onClick={() => setDraft({ ...draft, members: draft.members.filter((_, j) => j !== i) })}>✕</button>
+                  )}
                 </div>
               ))}
+              {!p && draft.members.length < MAX_MEMBERS && (
+                <button type="button" className="adm-send" onClick={() =>
+                  setDraft({ ...draft, members: [...draft.members, { fullName: '', age: '' }] })
+                }>+ Добавить участника</button>
+              )}
             </fieldset>
+          )}
+
+          {!p && (
+            <div className="adm-payment">
+              <label>
+                <input type="checkbox" checked={isPaid} onChange={(e) => setIsPaid(e.target.checked)} />
+                Оплачено
+              </label>
+              <b>Взнос {rub(feeOf(role, draft.forms.length, draft.members.length))}</b>
+            </div>
           )}
 
           <footer>
             {state === 'failed' && <span className="adm-fail">{invalid.size ? 'Проверьте подсвеченные поля' : 'Не сохранилось, попробуйте ещё раз'}</span>}
             <button type="button" className="adm-cancel" onClick={() => dialog.current?.close()}>Отмена</button>
-            <button type="submit" className="adm-btn" disabled={state === 'saving'}>{state === 'saving' ? 'Сохраняем…' : 'Сохранить'}</button>
+            <button type="submit" className="adm-btn" disabled={state === 'saving'}>{state === 'saving' ? 'Сохраняем…' : p ? 'Сохранить' : 'Зарегистрировать'}</button>
           </footer>
         </form>
       </dialog>

@@ -4,10 +4,11 @@ import { plural } from '@/lib/plural';
 import AdminPage, { AdminEmpty, AdminError } from '../admin-page';
 import Contacts from '../contacts';
 import { ADMIN_NAV } from '../nav';
+import PaidToggle from '../paid-toggle';
 import EditRequest from '../edit-request';
 import RemovableRow from '../removable-row';
 import { LiveCount, RemovalProvider } from '../removal';
-import PaidFilter, { PaidBadge, paidToBool, parsePaid } from '../paid-filter';
+import PaidFilter, { paidToBool, parsePaid } from '../paid-filter';
 
 const { title, hint } = ADMIN_NAV[1];
 
@@ -15,7 +16,12 @@ type Props = { searchParams: Promise<{ paid?: string | string[] }> };
 
 export default async function Page({ searchParams }: Props) {
   const paid = parsePaid((await searchParams).paid);
-  const filter = <PaidFilter path="/admin/groups" current={paid} />;
+  const filter = (
+    <>
+      <PaidFilter path="/admin/groups" current={paid} />
+      <EditRequest role="group" filter={paid} />
+    </>
+  );
   let groups: Participant[];
   try {
     groups = await getParticipants('group', paidToBool(paid));
@@ -71,7 +77,7 @@ export default async function Page({ searchParams }: Props) {
                         </ul>
                       </td>
                       <td><Contacts p={g} /></td>
-                      <td><PaidBadge paid={g.isPaid} /></td>
+                      <td><PaidToggle id={g.id} name={g.fullName} paid={g.isPaid} /></td>
                       <td className="r">
                         <b>{rub(g.sum)}</b>
                         {g.orderNum && <small>№ {g.orderNum}</small>}

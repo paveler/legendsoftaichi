@@ -51,7 +51,15 @@ export async function getParticipants(type: Role, isPaid?: boolean): Promise<Par
   return payload.map(toParticipant);
 }
 
-/** Перезаписать JSON заявки: POST в тот же getparticipants, на запись открыты только id и data */
+/** Обновить данные заявки, сохранив статус оплаты */
 export async function saveParticipantData(id: string, data: Record<string, unknown>): Promise<void> {
   await postData('applications', 'getparticipants', { id, data: JSON.stringify(data) });
+}
+
+export async function createParticipant(data: Registration, isPaid: boolean): Promise<void> {
+  await postData('applications', 'getparticipants', { data: JSON.stringify(data), isPaid });
+}
+
+export async function setParticipantPaid(id: string, isPaid: boolean): Promise<void> {
+  await postData('applications', 'getparticipants', { id, isPaid });
 }

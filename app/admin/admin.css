@@ -203,7 +203,7 @@
 }
 
 /* --- фильтр по оплате --- */
-.adm-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.adm-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
 .adm-seg {
   display: inline-flex; padding: 3px; gap: 2px;
   background: #fff; border: 1px solid var(--adm-line); border-radius: 10px;
@@ -222,7 +222,8 @@
   padding: 3px 10px; border-radius: 999px;
   font-size: 12px; font-weight: 500; white-space: nowrap;
 }
-.adm-paid::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.adm-paid, .adm-paid input { cursor: pointer; }
+.adm-paid input { margin: 0; accent-color: currentColor; }
 .adm-paid.yes { background: #e6f4ea; color: #1f7a3f; }
 .adm-paid.no { background: #fff3dc; color: #a15c00; }
 
@@ -321,11 +322,22 @@
 .adm-fields span { font-size: 13px; color: var(--ink-soft); }
 .adm-form-row { display: flex; gap: 8px; align-items: center; }
 .adm-form-row .adm-seg { flex: none; }
-.adm-member-row { display: grid; grid-template-columns: 20px 1fr 96px; gap: 8px; align-items: center; }
-.adm-modal footer { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.adm-member-row { display: grid; grid-template-columns: 20px 1fr 96px auto; gap: 8px; align-items: center; }
+.adm-modal footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; }
 .adm-modal footer .adm-fail { margin-right: auto; }
 .adm-btn:disabled { opacity: .6; cursor: wait; }
 @media (max-width: 560px) {
   .adm-fields { grid-template-columns: 1fr; }
   .adm-form-row { flex-direction: column; align-items: stretch; }
+}
+.adm-payment { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.adm-payment label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.adm-payment input { width: 18px; height: 18px; margin: 0; accent-color: #1f7a3f; cursor: pointer; }
+.adm-payment input:focus-visible { outline: 2px solid var(--ink); }
+.adm-modal fieldset { min-width: 0; }
+@media (max-width: 420px) {
+  .adm-modal form { padding: 14px; }
+  .adm-member-row { grid-template-columns: 14px 1fr 80px auto; gap: 4px; }
+  .adm-member-row input { padding-inline: 5px; }
+  .adm-form-row .adm-seg button { flex: 1; padding-inline: 6px; }
 }

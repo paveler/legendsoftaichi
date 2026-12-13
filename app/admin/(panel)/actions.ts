@@ -4,7 +4,8 @@ import { getAdmin } from '@/lib/admin-session';
 import { revalidatePath } from 'next/cache';
 import { postData } from '@/lib/directual-api';
 import { parseRequestEdit } from '@/lib/participant-edit';
-import { saveParticipantData } from '@/lib/participants';
+import { parseRegistration } from '@/lib/registration';
+import { createParticipant, saveParticipantData, setParticipantPaid } from '@/lib/participants';
 
 // POST-эндпоинт структуры actions в Directual: { action, payload } → сценарий на стороне Directual
 const ACTIONS_ENDPOINT = 'post';
@@ -52,6 +53,37 @@ export async function updateRequest(
     return { ok: true };
   } catch (e) {
     console.error('[admin/updateRequest]', e);
+    return { ok: false };
+  }
+}
+
+export async function createRequest(
+  input: unknown,
+  isPaid: boolean,
+): Promise<{ ok: true } | { ok: false; errors?: string[] }> {
+  try {
+    if (typeof isPaid !== 'boolean' || !(await getAdmin())) return { ok: false };
+    const parsed = parseRegistration(input);
+    if (!parsed.ok) return parsed;
+    await createParticipant(parsed.data, isPaid);
+    revalidatePath('/admin', 'layout');
+    return { ok: true };
+  } catch (e) {
+    console.error('[admin/createRequest]', e);
+    return { ok: false };
+  }
+}
+
+export async function setRequestPaid(id: string, isPaid: boolean): Promise<{ ok: boolean }> {
+  try {
+    if (typeof id !== 'string' || !id.trim() || typeof isPaid !== 'boolean' || !(await getAdmin())) {
+      return { ok: false };
+    }
+    await setParticipantPaid(id, isPaid);
+    revalidatePath('/admin', 'layout');
+    return { ok: true };
+  } catch (e) {
+    console.error('[admin/setRequestPaid]', e);
     return { ok: false };
   }
 }

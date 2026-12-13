@@ -6,10 +6,11 @@ import AdminPage, { AdminEmpty, AdminError } from '../admin-page';
 import Contacts from '../contacts';
 import CopyButton from '../copy-button';
 import { ADMIN_NAV } from '../nav';
+import PaidToggle from '../paid-toggle';
 import EditRequest from '../edit-request';
 import RemovableRow from '../removable-row';
 import { LiveCount, RemovalProvider } from '../removal';
-import PaidFilter, { PaidBadge, paidToBool, parsePaid } from '../paid-filter';
+import PaidFilter, { paidToBool, parsePaid } from '../paid-filter';
 
 const { title, hint } = ADMIN_NAV[0];
 
@@ -17,7 +18,12 @@ type Props = { searchParams: Promise<{ paid?: string | string[] }> };
 
 export default async function Page({ searchParams }: Props) {
   const paid = parsePaid((await searchParams).paid);
-  const filter = <PaidFilter path="/admin/participants" current={paid} />;
+  const filter = (
+    <>
+      <PaidFilter path="/admin/participants" current={paid} />
+      <EditRequest role="athlete" filter={paid} />
+    </>
+  );
   let athletes: Participant[];
   // В сообщение для телеги — только оплатившие, независимо от фильтра таблицы
   let paidAthletes: Participant[];
@@ -85,7 +91,7 @@ export default async function Page({ searchParams }: Props) {
                         </ul>
                       </td>
                       <td><Contacts p={a} /></td>
-                      <td><PaidBadge paid={a.isPaid} /></td>
+                      <td><PaidToggle id={a.id} name={a.fullName} paid={a.isPaid} /></td>
                       <td className="r">
                         <b>{rub(a.sum)}</b>
                         {a.orderNum && <small>№ {a.orderNum}</small>}
