@@ -1,7 +1,7 @@
 // Правка заявки из админки: что можно менять и как это проверяется.
-// При изменении состава группы сохраняем исходную сумму и число форм.
+// При изменении состава группы и выступлений сохраняем исходную сумму.
 import { emailError } from './email';
-import { MAX_MEMBERS, MAX_PER_TYPE, type FormType, type GroupMember, type PerformedForm, type Role } from './registration';
+import { MAX_FORMS, MAX_MEMBERS, MAX_PER_TYPE, type FormType, type GroupMember, type PerformedForm, type Role } from './registration';
 
 export interface RequestEdit {
   fullName: string;
@@ -16,7 +16,6 @@ export interface RequestEdit {
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const validAge = (n: number) => Number.isInteger(n) && n >= 3 && n <= 120;
-const len = (v: unknown) => (Array.isArray(v) ? v.length : 0);
 
 /** Проверяет правку против исходной заявки. Возвращает чистые поля или список ошибочных полей
  *  (те же ключи, что у формы регистрации: fullName, age, forms.0, members.1.age …) */
@@ -50,7 +49,7 @@ export function parseRequestEdit(raw: Record<string, unknown>, input: unknown):
           description: str(f?.description),
         }))
       : [];
-    if (forms.length !== len(raw.forms)) errors.push('forms');
+    if (forms.length < 1 || forms.length > MAX_FORMS) errors.push('forms');
     if (forms.filter((f) => f.type === 'weapon').length > MAX_PER_TYPE) errors.push('forms.weapon');
     if (forms.filter((f) => f.type === 'empty').length > MAX_PER_TYPE) errors.push('forms.empty');
     forms.forEach((f, i) => { if (!f.description) errors.push(`forms.${i}`); });

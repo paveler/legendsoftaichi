@@ -8,7 +8,6 @@ import { feeOf, MAX_FORMS, MAX_MEMBERS, MAX_PER_TYPE, rub, type FormType, type R
 import type { PaidParam } from './paid-filter';
 import { createRequest, updateRequest } from './actions';
 
-// При правке число форм фиксировано. Изменение состава не меняет взнос.
 type Props = { p: Participant } | { role: Role; filter: PaidParam };
 
 const addLabels = { athlete: 'Добавить участника', group: 'Добавить группу', spectator: 'Добавить зрителя' };
@@ -41,7 +40,7 @@ function newDraft(role: Role): Draft {
 const emptyTime = { from: '', to: '' };
 
 const ERRORS: Record<string, string> = {
-  forms: `Не больше ${MAX_PER_TYPE} форм каждого типа`,
+  forms: `Укажите от 1 до ${MAX_FORMS} форм, не больше ${MAX_PER_TYPE} каждого типа`,
   'forms.weapon': 'С оружием — не больше 3 форм',
   'forms.empty': 'Без оружия — не больше 3 форм',
 };
@@ -207,9 +206,10 @@ export default function EditRequest(props: Props) {
             </fieldset>
           )}
 
-          {draft.forms.length > 0 && (
+          {role !== 'spectator' && (
             <fieldset>
-              <legend>Выступления</legend>
+              <legend>Выступления · {draft.forms.length}</legend>
+              {p && <small>Изменение выступлений не меняет взнос и статус оплаты.</small>}
               {draft.forms.map((f, i) => (
                 <div key={i} className="adm-form-row">
                   <div className="adm-seg" role="group" aria-label={`Тип формы ${i + 1}`}>
@@ -220,13 +220,13 @@ export default function EditRequest(props: Props) {
                     ))}
                   </div>
                   <input value={f.description} onChange={(e) => setForm(i, { description: e.target.value })} className={cls(`forms.${i}`)} placeholder="Название формы" />
-                  {!p && draft.forms.length > 1 && (
+                  {draft.forms.length > 1 && (
                     <button type="button" className="adm-cancel" aria-label={`Убрать форму ${i + 1}`}
                       onClick={() => setDraft({ ...draft, forms: draft.forms.filter((_, j) => j !== i) })}>✕</button>
                   )}
                 </div>
               ))}
-              {!p && draft.forms.length < MAX_FORMS && (
+              {draft.forms.length < MAX_FORMS && (
                 <button type="button" className="adm-send" onClick={() => {
                   const type = draft.forms.filter((f) => f.type === 'empty').length < MAX_PER_TYPE ? 'empty' : 'weapon';
                   setDraft({ ...draft, forms: [...draft.forms, { type, description: '' }] });
