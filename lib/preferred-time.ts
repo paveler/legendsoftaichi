@@ -13,3 +13,7 @@ export function parsePreferredTime(value: unknown): PreferredTime | null {
       !clock.test(from) || !clock.test(to) || from >= to) return null;
   return { from, to };
 }
+
+export function validDuration(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 1440;
+}

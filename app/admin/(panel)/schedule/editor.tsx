@@ -180,7 +180,7 @@ function Board({ entries, plan }: { entries: Entry[]; plan: Plan }) {
             if (pause) return <tr key={time} className="sch-break"><td>{time}–{pause.to}</td><td colSpan={mats.length}>Перерыв</td></tr>;
             return (
               <tr key={time}>
-                <td>{time}–{slots.find(s => s.from === time)?.to}</td>
+                <td>{time}</td>
                 {mats.map(n => {
                   const slot = cells.get(time + ':' + n);
                   if (!slot) return <td key={n} />;
@@ -188,6 +188,7 @@ function Board({ entries, plan }: { entries: Entry[]; plan: Plan }) {
                   const form = p?.forms?.[slot.form];
                   if (!p || !form) return <td key={n} className="adm-fail">Заявка или форма удалена</td>;
                   return <td key={n}>
+                    <b className="adm-time">{slot.from}–{slot.to}</b>
                     <b>{slot.groupSize ? slot.school + ' · ' + slot.groupSize + ' чел.' : slot.name}</b>
                     <small>{slot.groupSize ? 'Рук. ' + slot.name : slot.school}</small>
                     <div><span className={'adm-tag ' + (slot.weapon ? 'weapon' : 'empty')}>{slot.weapon ? 'с оружием' : 'без оружия'}</span> {slot.description}</div>

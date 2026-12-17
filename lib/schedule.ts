@@ -39,7 +39,7 @@ export function settingsError(s: Settings): string {
   return '';
 }
 
-export type Entry = Pick<Participant, 'id' | 'fullName' | 'school' | 'role' | 'forms' | 'preferredTime' | 'isPaid'> & {
+export type Entry = Pick<Participant, 'id' | 'fullName' | 'school' | 'role' | 'forms' | 'duration' | 'preferredTime' | 'isPaid'> & {
   members: string[];
 };
 // Снимок для публичного расписания. Контакты, состав группы и данные об оплате не публикуем.
@@ -101,7 +101,7 @@ export function distribute(entries: Entry[], s: Settings): Slot[] {
     return (p.forms ?? []).map((f, form) => ({
       name: p.fullName, school: p.school ?? '', groupSize: p.role === 'group' ? p.members.length : 0,
       description: f.description, weapon: f.type === 'weapon',
-      id: p.id, form, dedicated: group && s.groupsTogether, calendars, constrained: !!p.preferredTime,
+      id: p.id, form, duration: p.duration ?? s.duration, dedicated: group && s.groupsTogether, calendars, constrained: !!p.preferredTime,
       start: p.preferredTime ? Math.max(start, minutes(p.preferredTime.from)) : start,
       end: Math.min(minutes(s.to), end),
     }));
@@ -130,12 +130,12 @@ export function distribute(entries: Entry[], s: Settings): Slot[] {
     let mat = nextMat;
     for (let i = 0; i < (task.dedicated ? 1 : mats.length); i++) {
       const index = task.dedicated ? s.groupMat - 1 : (nextMat + i) % mats.length;
-      const time = earliest(start, task.end, s.duration, [breaks, mats[index], ...task.calendars]);
+      const time = earliest(start, task.end, task.duration, [breaks, mats[index], ...task.calendars]);
       if (time < best) { best = time; mat = index; }
       if (best === start) break;
     }
     if (!Number.isFinite(best)) continue;
-    const end = best + s.duration;
+    const end = best + task.duration;
     if (task.dedicated) groupBlockOpen = true;
     const { id, form, name, school, groupSize, description, weapon } = task;
     slots.push({ id, form, name, school, groupSize, description, weapon, mat: mat + 1, from: clock(best), to: clock(end) });

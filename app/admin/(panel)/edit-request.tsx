@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { parsePreferredTime } from '@/lib/preferred-time';
+import { parsePreferredTime, validDuration } from '@/lib/preferred-time';
 import type { Participant } from '@/lib/participants';
 import { feeOf, MAX_FORMS, MAX_MEMBERS, MAX_PER_TYPE, rub, type FormType, type Role } from '@/lib/registration';
 import type { PaidParam } from './paid-filter';
@@ -50,6 +50,7 @@ export default function EditRequest(props: Props) {
   const p = 'p' in props ? props.p : undefined;
   const role = 'role' in props ? props.role : props.p.role;
   const initialDraft = () => p ? toDraft(p) : newDraft(role);
+  const [duration, setDuration] = useState(String(p?.duration ?? ''));
   const [time, setTime] = useState(p?.preferredTime ?? emptyTime);
   const [isPaid, setIsPaid] = useState(false);
   const router = useRouter();
@@ -64,6 +65,7 @@ export default function EditRequest(props: Props) {
   function open() {
     setDraft(initialDraft());
     setIsPaid(false);
+    setDuration(String(p?.duration ?? ''));
     setTime(p?.preferredTime ?? emptyTime);
     setInvalid(new Set());
     setState('idle');
@@ -96,12 +98,20 @@ export default function EditRequest(props: Props) {
       dialog.current?.querySelector<HTMLInputElement>('input[type=time]')?.focus();
       return;
     }
+    const minutes = duration === '' ? undefined : Number(duration);
+    if (minutes !== undefined && !validDuration(minutes)) {
+      setInvalid(new Set(['duration']));
+      setState('failed');
+      dialog.current?.querySelector<HTMLInputElement>('input[name=duration]')?.focus();
+      return;
+    }
     const original = p?.preferredTime ?? emptyTime;
     const changed = time.from !== original.from || time.to !== original.to;
     setState('saving');
     const request = p
-      ? updateRequest(p.id, p.raw, draft, changed ? interval : undefined)
-      : createRequest({ ...draft, role }, isPaid, interval ?? undefined);
+      ? updateRequest(p.id, p.raw, draft, changed ? interval : undefined,
+          minutes === p.duration ? undefined : minutes ?? null)
+      : createRequest({ ...draft, role }, isPaid, interval ?? undefined, minutes);
     const res = await request.catch(() => ({ ok: false as const, errors: [] }));
     if (res.ok) {
       setSaved(true);
@@ -182,6 +192,17 @@ export default function EditRequest(props: Props) {
               </div>
               {invalid.has('preferredTime') && (
                 <p className="adm-fail" role="alert">Укажите начало и конец выступления. Конец должен быть позже начала.</p>
+              )}
+              <div className="adm-fields">
+                <label className="wide">
+                  <span>Длительность каждой формы, мин (необязательно)</span>
+                  <input name="duration" type="number" min="1" max="1439" step="1" inputMode="numeric"
+                    placeholder="По настройкам расписания" value={duration} className={cls('duration')}
+                    onChange={e => setDuration(e.target.value)} />
+                </label>
+              </div>
+              {invalid.has('duration') && (
+                <p className="adm-fail" role="alert">Укажите целое число минут от 1 до 1439 или оставьте поле пустым.</p>
               )}
             </fieldset>
           )}

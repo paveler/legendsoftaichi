@@ -48,13 +48,14 @@ export default function Program({ slots, breaks, mats }: {
         </div>
       ) : times.map(time => {
         const items = rows.get(time);
+        const commonEnd = items ? (items.every(s => s.to === items[0].to) ? items[0].to : null) : pauses.get(time);
         return (
           <div key={time} className={'program-row' + (!items ? ' pause' : '')}>
-            <div className="program-hour"><time>{time}</time><span>до {items?.[0].to ?? pauses.get(time)}</span></div>
+            <div className="program-hour"><time>{time}</time>{commonEnd && <span>до {commonEnd}</span>}</div>
             {items ? <div className="program-items">
               {items.map(s => (
                 <article key={s.mat}>
-                  <span className="program-mat">Ковёр {s.mat}</span>
+                  <span className="program-mat">Ковёр {s.mat}{!commonEnd && ` · до ${s.to}`}</span>
                   <h2>{s.groupSize ? s.school || 'Группа' : s.name}</h2>
                   {s.groupSize ? <p>Группа · {s.groupSize} чел. · Рук. {s.name}</p> : s.school && <p>{s.school}</p>}
                   <div>{s.description} <span>{s.weapon ? 'с оружием' : 'без оружия'}</span></div>

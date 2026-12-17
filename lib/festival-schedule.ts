@@ -8,7 +8,7 @@ export async function loadRoster() {
   const [athletes, groups] = await Promise.all([getParticipants('athlete'), getParticipants('group')]);
   const entries: Entry[] = [...athletes, ...groups].map(p => ({
     id: p.id, role: p.role, fullName: p.fullName, school: p.school, isPaid: p.isPaid,
-    forms: p.forms, preferredTime: p.preferredTime, members: (p.members ?? []).map(m => m.fullName),
+    forms: p.forms, duration: p.duration, preferredTime: p.preferredTime, members: (p.members ?? []).map(m => m.fullName),
   })).sort((a,b) => a.id.localeCompare(b.id));
   const roster = createHash('sha256').update(JSON.stringify(entries)).digest('hex');
   return { entries, roster };
