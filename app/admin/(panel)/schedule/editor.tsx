@@ -26,7 +26,8 @@ export default function Editor({ initial, entries, roster }: {
   const plan = preview ?? initial.plan;
   const changed = !sameSettings(settings, initial.settings);
   const selected = entries.filter(p => settings.includeUnpaid || p.isPaid);
-  const athletes = selected.filter(p => p.role === 'athlete').length;
+  const groups = selected.filter(p => p.role === 'group');
+  const members = groups.reduce((n, g) => n + g.members.length, 0);
   const total = selected.reduce((n,p) => n + (p.forms?.length ?? 0), 0);
 
   function update(patch: Partial<Settings>) {
@@ -122,7 +123,12 @@ export default function Editor({ initial, entries, roster }: {
         <div className="sch-line">
           <label><input type="checkbox" checked={settings.includeUnpaid}
             onChange={e => update({ includeUnpaid: e.target.checked })} />Включать неоплаченные заявки</label>
-          <span>Участники · {athletes}　 Группы · {selected.length - athletes}　 Выступления · {total}</span>
+          <div className="adm-stats">
+            <span>Участники · {selected.length - groups.length}</span>
+            <span>Группы · {groups.length}</span>
+            <span>Людей в группах · {members}</span>
+            <span>Выступления · {total}</span>
+          </div>
         </div>
         <div className="sch-line sch-actions">
           <button className="adm-btn" onClick={generate}>Распределить</button>

@@ -7,7 +7,7 @@ import { ADMIN_NAV } from '../nav';
 import PaidToggle from '../paid-toggle';
 import EditRequest from '../edit-request';
 import RemovableRow from '../removable-row';
-import { LiveCount, RemovalProvider } from '../removal';
+import { LiveCount, LiveMemberCount, RemovalProvider } from '../removal';
 import PaidFilter, { paidToBool, parsePaid } from '../paid-filter';
 
 const { title, hint } = ADMIN_NAV[1];
@@ -32,7 +32,13 @@ export default async function Page({ searchParams }: Props) {
 
   return (
     <RemovalProvider>
-      <AdminPage title={title} hint={hint} count={<LiveCount total={groups.length} />} filters={filter}>
+      <AdminPage
+        title={title}
+        hint={hint}
+        count={<LiveCount total={groups.length} />}
+        stats={<span>Людей в группах · <LiveMemberCount groups={groups.map(g => ({ id: g.id, size: g.members?.length ?? 0 }))} /></span>}
+        filters={filter}
+      >
         {groups.length === 0 ? <AdminEmpty text={paid === 'all' ? 'Пока ни одной группы' : 'По этому фильтру никого'} /> : (
           <div className="adm-table-wrap">
             <table className="adm-table">

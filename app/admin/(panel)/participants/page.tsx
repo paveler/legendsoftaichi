@@ -27,17 +27,21 @@ export default async function Page({ searchParams }: Props) {
   let athletes: Participant[];
   // В сообщение для телеги — только оплатившие, независимо от фильтра таблицы
   let paidAthletes: Participant[];
-  let paidGroups: Participant[];
+  let groups: Participant[];
   try {
-    [athletes, paidAthletes, paidGroups] = await Promise.all([
+    [athletes, paidAthletes, groups] = await Promise.all([
       getParticipants('athlete', paidToBool(paid)),
       getParticipants('athlete', true),
-      getParticipants('group', true),
+      getParticipants('group'),
     ]);
   } catch (e) {
     console.error('[admin/participants]', e);
     return <AdminPage title={title} hint={hint} filters={filter}><AdminError text="Не удалось загрузить участников из Directual" /></AdminPage>;
   }
+
+  const paidGroups = groups.filter(g => g.isPaid);
+  const visibleGroups = paid === 'all' ? groups : groups.filter(g => g.isPaid === paidToBool(paid));
+  const members = visibleGroups.reduce((n, g) => n + (g.members?.length ?? 0), 0);
 
   return (
     <RemovalProvider>
@@ -45,6 +49,7 @@ export default async function Page({ searchParams }: Props) {
         title={title}
         hint={hint}
         count={<LiveCount total={athletes.length} />}
+        stats={<><span>Группы · {visibleGroups.length}</span><span>Людей в группах · {members}</span></>}
         filters={filter}
         actions={paidAthletes.length + paidGroups.length > 0 && (
           <CopyButton

@@ -29,3 +29,8 @@ export function LiveCount({ total }: { total: number }) {
   const { removed } = useRemoval();
   return <>{Math.max(0, total - removed.size)}</>;
 }
+
+export function LiveMemberCount({ groups }: { groups: { id: string; size: number }[] }) {
+  const { removed } = useRemoval();
+  return <>{groups.reduce((n, group) => n + (removed.has(group.id) ? 0 : group.size), 0)}</>;
+}

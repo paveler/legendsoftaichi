@@ -105,7 +105,9 @@
 /* --- контент --- */
 .adm-main { padding: 40px clamp(16px, 4vw, 48px) 64px; min-width: 0; }
 .adm-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
-.adm-head h1 { margin: 0; font-size: 28px; display: flex; align-items: center; gap: 12px; }
+.adm-head h1 { margin: 0; font-size: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.adm-stats { display: inline-flex; flex-wrap: wrap; gap: 6px 16px; font: 400 14px/1.5 var(--sans); color: var(--ink-soft); }
+.adm-stats > span { white-space: nowrap; }
 .adm-count {
   display: inline-grid; place-items: center; min-width: 36px; height: 30px; padding: 0 10px;
   border-radius: 999px; background: var(--red); color: #fff;
