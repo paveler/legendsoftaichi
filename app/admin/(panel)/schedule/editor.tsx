@@ -89,7 +89,7 @@ export default function Editor({ initial, entries, roster }: {
                 </select>
               </label>
               <label>Начало групп
-                <input type="time" value={settings.groupStart} min={settings.from} max={settings.to}
+                <input type="time" value={settings.groupStart} max={settings.to}
                   onChange={e => update({ groupStart: e.target.value })} />
               </label>
               {settings.groupStart && (
@@ -98,7 +98,9 @@ export default function Editor({ initial, entries, roster }: {
             </>
           )}
           <span>{settings.groupsTogether
-            ? `Группы выступают одним блоком на ковре № ${settings.groupMat} с ${settings.groupStart || settings.from}.`
+            ? settings.groupStart && settings.groupStart < settings.from
+              ? `Группы выступают с ${settings.groupStart} на ковре № ${settings.groupMat}. Личные выступления начнутся после групп, не раньше ${settings.from}.`
+              : `Группы выступают одним блоком на ковре № ${settings.groupMat} с ${settings.groupStart || settings.from}.`
             : 'Группы и участники распределяются по всем коврам.'}</span>
         </div>
         <div className="sch-line">

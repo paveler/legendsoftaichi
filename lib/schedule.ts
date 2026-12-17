@@ -22,8 +22,9 @@ export const defaults: Settings = {
 export function settingsError(s: Settings): string {
   if (!s || !parsePreferredTime(s)) return 'Проверьте время начала и окончания фестиваля.';
   if (typeof s.groupsTogether !== 'boolean' || typeof s.groupStart !== 'string') return 'Проверьте настройки групп.';
-  if (s.groupsTogether && s.groupStart && (s.groupStart < s.from || !parsePreferredTime({ from: s.groupStart, to: s.to })))
-    return 'Начало групп должно быть в пределах фестиваля и раньше его окончания.';
+  if (s.groupsTogether && s.groupStart && !parsePreferredTime({ from: s.groupStart, to: s.to }))
+    return 'Начало групп должно быть раньше окончания фестиваля.';
+  const firstStart = s.groupsTogether && s.groupStart && s.groupStart < s.from ? s.groupStart : s.from;
   if (!Number.isInteger(s.mats) || s.mats < 1 || s.mats > 50) return 'Укажите от 1 до 50 ковров.';
   if (!Number.isInteger(s.groupMat) || s.groupMat < 1 || s.groupMat > s.mats)
     return 'Выберите существующий ковёр для групп.';
@@ -31,7 +32,7 @@ export function settingsError(s: Settings): string {
     return 'Укажите длительность в целых минутах в пределах фестиваля.';
   if (!Number.isInteger(s.gap) || s.gap < 0 || s.gap > 1440) return 'Интервал должен быть целым числом минут от 0 до 1440.';
   if (!Array.isArray(s.breaks) || typeof s.includeUnpaid !== 'boolean') return 'Проверьте настройки.';
-  if (s.breaks.some(b => !parsePreferredTime(b) || b.from < s.from || b.to > s.to))
+  if (s.breaks.some(b => !parsePreferredTime(b) || b.from < firstStart || b.to > s.to))
     return 'Укажите начало и конец каждого перерыва в пределах фестиваля.';
   const sorted = [...s.breaks].sort((a, b) => a.from.localeCompare(b.from));
   if (sorted.some((b, i) => i && sorted[i - 1].to > b.from)) return 'Перерывы пересекаются.';
@@ -95,13 +96,14 @@ export function distribute(entries: Entry[], s: Settings): Slot[] {
       if (!people.has(key)) people.set(key, []);
       return people.get(key)!;
     });
-    const start = minutes(p.preferredTime?.from ?? s.from);
+    const start = group ? groupStart : minutes(s.from);
     const end = minutes(p.preferredTime?.to ?? s.to);
     return (p.forms ?? []).map((f, form) => ({
       name: p.fullName, school: p.school ?? '', groupSize: p.role === 'group' ? p.members.length : 0,
       description: f.description, weapon: f.type === 'weapon',
       id: p.id, form, dedicated: group && s.groupsTogether, calendars, constrained: !!p.preferredTime,
-      start: Math.max(group ? groupStart : minutes(s.from), start), end: Math.min(minutes(s.to), end),
+      start: p.preferredTime ? Math.max(start, minutes(p.preferredTime.from)) : start,
+      end: Math.min(minutes(s.to), end),
     }));
   });
 
@@ -111,15 +113,19 @@ export function distribute(entries: Entry[], s: Settings): Slot[] {
   const slots: Slot[] = [];
   let nextMat = 0;
   let groupBlockOpen = false;
+  let soloStart = minutes(s.from);
   for (const task of tasks) {
     // Между группами с разными временными окнами не вставляем личные выступления.
     // До первого и после последнего выступления ковёр доступен всем.
     if (groupBlockOpen && !task.dedicated) {
       const calendar = mats[s.groupMat - 1];
-      mats[s.groupMat - 1] = [{ start: calendar[0].start, end: calendar[calendar.length - 1].end }];
+      const end = calendar[calendar.length - 1].end;
+      mats[s.groupMat - 1] = [{ start: calendar[0].start, end }];
+      // При раннем старте все ковры ждут завершения групп. В end уже включён интервал.
+      if (groupStart < minutes(s.from)) soloStart = Math.max(soloStart, end);
       groupBlockOpen = false;
     }
-    const start = task.start;
+    const start = task.dedicated ? task.start : Math.max(task.start, soloStart);
     let best = Infinity;
     let mat = nextMat;
     for (let i = 0; i < (task.dedicated ? 1 : mats.length); i++) {
