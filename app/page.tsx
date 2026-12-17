@@ -1,5 +1,5 @@
 import Image from 'next/image';
-import { FORM_FEE, SPECTATOR_FEE } from '@/lib/registration';
+import { FORM_FEE, PERFORMER_REGISTRATION_OPEN, SPECTATOR_FEE } from '@/lib/registration';
 import { EVENT_DATE, HASHTAGS, ORGANIZER, SITE_NAME, SITE_URL, TELEGRAM_CHAT, VENUE } from '@/lib/site';
 import logo from '@/assets/brand/logo.png';
 import peoniesLeft from '@/assets/brand/peonies-left.png';
@@ -35,7 +35,7 @@ const eventJsonLd = {
   organizer: { '@type': 'Organization', name: ORGANIZER.name, url: ORGANIZER.url },
   offers: [
     { name: 'Участие зрителем', price: SPECTATOR_FEE },
-    { name: 'Участие спортсменом, за одну форму', price: FORM_FEE },
+    ...(PERFORMER_REGISTRATION_OPEN ? [{ name: 'Участие спортсменом, за одну форму', price: FORM_FEE }] : []),
   ].map((o) => ({
     '@type': 'Offer',
     ...o,
@@ -71,8 +71,9 @@ export default function Home() {
           <img className="badge" src="/brand/badge.svg" width={2262} height={425} alt="百花齐放，百家争鸣" lang="zh" />
           <p className="date"><time dateTime={EVENT_DATE}>19 декабря 2026</time> · {VENUE.city}</p>
           <div className="hero-ctas">
-            <a className="cta" href="#reg">Регистрация</a>
-            <a className="cta cta-ghost" href="/sponsor">Стать спонсором<span className="hide-sm"> фестиваля</span></a>
+            <a className="cta" href="#reg">{PERFORMER_REGISTRATION_OPEN ? 'Регистрация' : 'Стать зрителем'}</a>
+            <a className="cta cta-ghost" href="/schedule">Расписание</a>
+            <a className="cta cta-ghost" href="/sponsor">Стать спонсором</a>
           </div>
         </div>
       </header>

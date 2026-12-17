@@ -2,12 +2,13 @@
 
 import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { parsePreferredTime } from '@/lib/preferred-time';
 import type { Participant } from '@/lib/participants';
 import { feeOf, MAX_FORMS, MAX_MEMBERS, MAX_PER_TYPE, rub, type FormType, type Role } from '@/lib/registration';
 import type { PaidParam } from './paid-filter';
 import { createRequest, updateRequest } from './actions';
 
-// При правке количество выступлений и участников фиксировано, чтобы не менять взнос.
+// При правке число форм фиксировано. Изменение состава не меняет взнос.
 type Props = { p: Participant } | { role: Role; filter: PaidParam };
 
 const addLabels = { athlete: 'Добавить участника', group: 'Добавить группу', spectator: 'Добавить зрителя' };
@@ -37,6 +38,8 @@ function newDraft(role: Role): Draft {
   };
 }
 
+const emptyTime = { from: '', to: '' };
+
 const ERRORS: Record<string, string> = {
   forms: `Не больше ${MAX_PER_TYPE} форм каждого типа`,
   'forms.weapon': 'С оружием — не больше 3 форм',
@@ -47,6 +50,7 @@ export default function EditRequest(props: Props) {
   const p = 'p' in props ? props.p : undefined;
   const role = 'role' in props ? props.role : props.p.role;
   const initialDraft = () => p ? toDraft(p) : newDraft(role);
+  const [time, setTime] = useState(p?.preferredTime ?? emptyTime);
   const [isPaid, setIsPaid] = useState(false);
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -60,6 +64,7 @@ export default function EditRequest(props: Props) {
   function open() {
     setDraft(initialDraft());
     setIsPaid(false);
+    setTime(p?.preferredTime ?? emptyTime);
     setInvalid(new Set());
     setState('idle');
     setSaved(false);
@@ -73,11 +78,30 @@ export default function EditRequest(props: Props) {
   const setMember = (i: number, patch: Partial<Draft['members'][number]>) =>
     setDraft((d) => ({ ...d, members: d.members.map((m, j) => (j === i ? { ...m, ...patch } : m)) }));
 
+  function changeTime(next: typeof emptyTime) {
+    setTime(next);
+    if (invalid.has('preferredTime')) {
+      setInvalid(new Set());
+      setState('idle');
+    }
+  }
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (state === 'saving') return;
+    const interval = parsePreferredTime(time);
+    if ((time.from || time.to) && !interval) {
+      setInvalid(new Set(['preferredTime']));
+      setState('failed');
+      dialog.current?.querySelector<HTMLInputElement>('input[type=time]')?.focus();
+      return;
+    }
+    const original = p?.preferredTime ?? emptyTime;
+    const changed = time.from !== original.from || time.to !== original.to;
     setState('saving');
-    const request = p ? updateRequest(p.id, p.raw, draft) : createRequest({ ...draft, role }, isPaid);
+    const request = p
+      ? updateRequest(p.id, p.raw, draft, changed ? interval : undefined)
+      : createRequest({ ...draft, role }, isPaid, interval ?? undefined);
     const res = await request.catch(() => ({ ok: false as const, errors: [] }));
     if (res.ok) {
       setSaved(true);
@@ -140,6 +164,28 @@ export default function EditRequest(props: Props) {
             </label>
           </div>
 
+          {role !== 'spectator' && (
+            <fieldset>
+              <legend>Время выступления · МСК</legend>
+              <div className="adm-time-fields">
+                <label>С
+                  <input type="time" value={time.from} className={cls('preferredTime')}
+                    onChange={(e) => changeTime({ ...time, from: e.target.value })} />
+                </label>
+                <label>До
+                  <input type="time" value={time.to} className={cls('preferredTime')}
+                    onChange={(e) => changeTime({ ...time, to: e.target.value })} />
+                </label>
+                {(time.from || time.to) && (
+                  <button type="button" className="adm-cancel" onClick={() => changeTime(emptyTime)}>Очистить</button>
+                )}
+              </div>
+              {invalid.has('preferredTime') && (
+                <p className="adm-fail" role="alert">Укажите начало и конец выступления. Конец должен быть позже начала.</p>
+              )}
+            </fieldset>
+          )}
+
           {draft.forms.length > 0 && (
             <fieldset>
               <legend>Выступления</legend>
@@ -169,21 +215,23 @@ export default function EditRequest(props: Props) {
             </fieldset>
           )}
 
-          {draft.members.length > 0 && (
+          {role === 'group' && (
             <fieldset>
-              <legend>Участники группы</legend>
+              <legend>Участники группы · {draft.members.length}</legend>
+              {p && <small>Изменение состава не меняет взнос и статус оплаты.</small>}
+              {invalid.has('members') && <span className="adm-fail">В группе должно быть от 1 до {MAX_MEMBERS} участников.</span>}
               {draft.members.map((m, i) => (
                 <div key={i} className="adm-member-row">
                   <span className="muted">{i + 1}</span>
                   <input value={m.fullName} onChange={(e) => setMember(i, { fullName: e.target.value })} className={cls(`members.${i}.fullName`)} placeholder="Имя и фамилия" />
                   <input type="number" inputMode="numeric" value={m.age} onChange={(e) => setMember(i, { age: e.target.value })} className={cls(`members.${i}.age`)} placeholder="Возраст" />
-                  {!p && draft.members.length > 1 && (
+                  {draft.members.length > 1 && (
                     <button type="button" className="adm-cancel" aria-label={`Убрать участника ${i + 1}`}
                       onClick={() => setDraft({ ...draft, members: draft.members.filter((_, j) => j !== i) })}>✕</button>
                   )}
                 </div>
               ))}
-              {!p && draft.members.length < MAX_MEMBERS && (
+              {draft.members.length < MAX_MEMBERS && (
                 <button type="button" className="adm-send" onClick={() =>
                   setDraft({ ...draft, members: [...draft.members, { fullName: '', age: '' }] })
                 }>+ Добавить участника</button>

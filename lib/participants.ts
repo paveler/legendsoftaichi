@@ -1,4 +1,6 @@
 import 'server-only';
+import { parsePreferredTime, type PreferredTime } from './preferred-time';
+import { cache } from 'react';
 import { getData, postData } from './directual-api';
 import type { Registration, Role } from './registration';
 
@@ -9,6 +11,7 @@ interface ApplicationRow {
   /** JSON заявки строкой — то самое, что ушло с формы */
   data?: string;
   order_num?: string;
+  preferred_time?: unknown;
   sum?: number;
   isPaid?: boolean | string;
 }
@@ -16,6 +19,7 @@ interface ApplicationRow {
 export interface Participant extends Omit<Registration, 'amount'> {
   id: string;
   orderNum: string;
+  preferredTime: PreferredTime | null;
   sum: number;
   isPaid: boolean;
   /** Заявка как есть (распарсенный data) — основа для правки, чтобы не потерять незнакомые поля */
@@ -24,7 +28,7 @@ export interface Participant extends Omit<Registration, 'amount'> {
 
 function toParticipant(row: ApplicationRow): Participant {
   let reg: Partial<Registration> = {};
-  try { reg = JSON.parse(row.data || '{}'); } catch { /* битый JSON — покажем то, что есть в строке */ }
+  try { reg = JSON.parse(row.data || '{}') ?? {}; } catch { /* битый JSON — покажем то, что есть в строке */ }
   return {
     ...reg,
     id: row.id,
@@ -33,31 +37,55 @@ function toParticipant(row: ApplicationRow): Participant {
     email: reg.email || row.email,
     forms: Array.isArray(reg.forms) ? reg.forms : [],
     members: Array.isArray(reg.members) ? reg.members : [],
+    preferredTime: parsePreferredTime(row.preferred_time),
     orderNum: row.order_num ?? '',
-    sum: Number(row.sum) || 0,
+    sum: Number(row.sum ?? reg.amount) || 0,
     isPaid: row.isPaid === true || row.isPaid === 'true',
     raw: reg as Record<string, unknown>,
   };
 }
 
-/** Заявки из Directual: type = athlete | spectator | group (обязателен — без него эндпоинт
- *  ничего не отдаёт), isPaid = true | false; без isPaid — все. */
-export async function getParticipants(type: Role, isPaid?: boolean): Promise<Participant[]> {
-  const { payload } = await getData<ApplicationRow>('applications', 'getparticipants', {
-    type,
-    isPaid: isPaid === undefined ? undefined : String(isPaid),
-    pageSize: 1000,
-  });
+// Старые заявки из админки сохранились без type. Directual отдаёт их по GET без type.
+// Загружаем один раз на рендер страницы и определяем роль по data.role.
+const getUntypedParticipants = cache(async () => {
+  const { payload } = await getData<ApplicationRow>('applications', 'getparticipants', { pageSize: 1000 });
   return payload.map(toParticipant);
+});
+
+export async function getParticipants(type: Role, isPaid?: boolean): Promise<Participant[]> {
+  const [{ payload }, untyped] = await Promise.all([
+    getData<ApplicationRow>('applications', 'getparticipants', {
+      type,
+      isPaid: isPaid === undefined ? undefined : String(isPaid),
+      pageSize: 1000,
+    }),
+    getUntypedParticipants(),
+  ]);
+  const rows = new Map(payload.map((row) => [row.id, toParticipant(row)]));
+  for (const p of untyped) {
+    if (p.raw.role === type && (isPaid === undefined || p.isPaid === isPaid) && !rows.has(p.id)) {
+      rows.set(p.id, p);
+    }
+  }
+  return [...rows.values()];
 }
 
 /** Обновить данные заявки, сохранив статус оплаты */
-export async function saveParticipantData(id: string, data: Record<string, unknown>): Promise<void> {
-  await postData('applications', 'getparticipants', { id, data: JSON.stringify(data) });
+export async function saveParticipantData(
+  id: string, data: Record<string, unknown>, time?: PreferredTime | null,
+): Promise<void> {
+  await postData('applications', 'getparticipants', {
+    id, data: JSON.stringify(data),
+    // undefined оставляет поле без изменений, пустой объект снимает назначенное время.
+    preferred_time: time === undefined ? undefined : time ?? {},
+  });
 }
 
-export async function createParticipant(data: Registration, isPaid: boolean): Promise<void> {
-  await postData('applications', 'getparticipants', { data: JSON.stringify(data), isPaid });
+export async function createParticipant(data: Registration, isPaid: boolean, time?: PreferredTime): Promise<void> {
+  const response = await postData<{ result?: ApplicationRow[] }>(
+    'applications', 'getparticipants', { type: data.role, data: JSON.stringify(data), isPaid, preferred_time: time },
+  );
+  if (!response.result?.[0]?.id) throw new Error('Directual не вернул ID новой заявки');
 }
 
 export async function setParticipantPaid(id: string, isPaid: boolean): Promise<void> {

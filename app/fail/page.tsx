@@ -7,7 +7,7 @@ import PayScreen from '../pay-screen';
 // Сюда платёжка возвращает, если оплата не прошла или её отменили. В поиск не пускаем
 export const metadata: Metadata = {
   title: `Оплата не прошла — ${SITE_NAME}`,
-  description: 'Платёж не прошёл. Попробуйте зарегистрироваться и оплатить ещё раз.',
+  description: 'Платёж не прошёл. Если нужна помощь, свяжитесь с организаторами.',
   alternates: { canonical: '/fail' },
   robots: { index: false, follow: true },
 };
@@ -17,10 +17,11 @@ export default function Fail() {
     <PayScreen>
       <h1><BrandText text="Оплата не прошла" /></h1>
       <p className="pay-lead">
-        Платёж не прошёл или был отменён. Попробуйте ещё раз — заполните форму регистрации заново.
+        Платёж не прошёл или был отменён. Зрители могут заполнить форму ещё раз.
+        Если вы оплачиваете выступление, напишите организаторам в телеграм-чат.
       </p>
       <div className="pay-actions">
-        <Link className="cta" href="/#reg">Попробовать ещё раз</Link>
+        <Link className="cta" href="/#reg">Запись зрителей</Link>
         <a className="cta cta-ghost" href={TELEGRAM_CHAT} target="_blank" rel="noopener">Телеграм-чат</a>
       </div>
       <p className="pay-note">

@@ -1,7 +1,7 @@
 // Правка заявки из админки: что можно менять и как это проверяется.
-// Число форм и участников группы не меняем — от них зависит взнос, а сумма в Directual не пересчитывается
+// При изменении состава группы сохраняем исходную сумму и число форм.
 import { emailError } from './email';
-import { MAX_PER_TYPE, type FormType, type GroupMember, type PerformedForm, type Role } from './registration';
+import { MAX_MEMBERS, MAX_PER_TYPE, type FormType, type GroupMember, type PerformedForm, type Role } from './registration';
 
 export interface RequestEdit {
   fullName: string;
@@ -61,7 +61,7 @@ export function parseRequestEdit(raw: Record<string, unknown>, input: unknown):
     const members = Array.isArray(e.members)
       ? e.members.map((m: Record<string, unknown>) => ({ fullName: str(m?.fullName), age: Number(m?.age) }))
       : [];
-    if (members.length !== len(raw.members)) errors.push('members');
+    if (members.length < 1 || members.length > MAX_MEMBERS) errors.push('members');
     members.forEach((m, i) => {
       if (!m.fullName) errors.push(`members.${i}.fullName`);
       if (!validAge(m.age)) errors.push(`members.${i}.age`);

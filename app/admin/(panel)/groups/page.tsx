@@ -67,6 +67,9 @@ export default async function Page({ searchParams }: Props) {
                         </ol>
                       </td>
                       <td>
+                        {g.preferredTime && (
+                          <b className="adm-time">{g.preferredTime.from}–{g.preferredTime.to}</b>
+                        )}
                         <ul className="adm-forms">
                           {g.forms?.map((f, j) => (
                             <li key={j}>

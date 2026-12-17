@@ -1,0 +1,125 @@
+import { parsePreferredTime, type PreferredTime } from './preferred-time';
+import type { Participant } from './participants';
+
+export type Settings = {
+  mats: number;
+  from: string;
+  to: string;
+  duration: number;
+  gap: number;
+  breaks: PreferredTime[];
+  includeUnpaid: boolean;
+};
+
+export const defaults: Settings = {
+  mats: 2, from: '10:00', to: '18:00', duration: 5, gap: 1, breaks: [], includeUnpaid: true,
+};
+
+export function settingsError(s: Settings): string {
+  if (!s || !parsePreferredTime(s)) return 'Проверьте время начала и окончания фестиваля.';
+  if (!Number.isInteger(s.mats) || s.mats < 1 || s.mats > 50) return 'Укажите от 1 до 50 ковров.';
+  if (!Number.isInteger(s.duration) || s.duration < 1 || s.duration > minutes(s.to) - minutes(s.from))
+    return 'Укажите длительность в целых минутах в пределах фестиваля.';
+  if (!Number.isInteger(s.gap) || s.gap < 0 || s.gap > 1440) return 'Интервал должен быть целым числом минут от 0 до 1440.';
+  if (!Array.isArray(s.breaks) || typeof s.includeUnpaid !== 'boolean') return 'Проверьте настройки.';
+  if (s.breaks.some(b => !parsePreferredTime(b) || b.from < s.from || b.to > s.to))
+    return 'Укажите начало и конец каждого перерыва в пределах фестиваля.';
+  const sorted = [...s.breaks].sort((a, b) => a.from.localeCompare(b.from));
+  if (sorted.some((b, i) => i && sorted[i - 1].to > b.from)) return 'Перерывы пересекаются.';
+  return '';
+}
+
+export type Entry = Pick<Participant, 'id' | 'fullName' | 'school' | 'role' | 'forms' | 'preferredTime' | 'isPaid'> & {
+  members: string[];
+};
+// Снимок для публичного расписания. Контакты, состав группы и данные об оплате не публикуем.
+export type Performance = PreferredTime & {
+  mat: number; name: string; school: string; groupSize: number; description: string; weapon: boolean;
+};
+export type Slot = Performance & { id: string; form: number };
+export type Plan = { slots: Slot[]; settings: Settings; roster: string };
+export type Schedule = { settings: Settings; plan?: Plan };
+
+function minutes(t: string) {
+  return Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
+}
+
+function clock(t: number) {
+  return [Math.floor(t / 60), t % 60].map(n => String(n).padStart(2, '0')).join(':');
+}
+
+// В личной и групповой заявках имя и фамилия могут быть записаны в разном порядке.
+function person(name: string) {
+  return name.toLowerCase().replace(/ё/g, 'е').trim().split(/\s+/).sort().join(' ');
+}
+
+type Interval = { start: number; end: number };
+
+// Ближайшее свободное место с учётом перерывов, ковра и всех исполнителей.
+function earliest(start: number, limit: number, duration: number, calendars: Interval[][]) {
+  let time = start;
+  while (time + duration <= limit) {
+    const before = time;
+    for (const intervals of calendars) {
+      for (const busy of intervals) {
+        if (time + duration <= busy.start) break;
+        if (time < busy.end) time = busy.end;
+      }
+    }
+    if (time === before) return time;
+  }
+  return Infinity;
+}
+
+export function distribute(entries: Entry[], s: Settings): Slot[] {
+  const error = settingsError(s);
+  if (error) throw new Error(error);
+  const breaks = s.breaks.map(b => ({ start: minutes(b.from), end: minutes(b.to) })).sort((a,b) => a.start-b.start);
+  const mats = Array.from({ length: s.mats }, () => [] as Interval[]);
+  const people = new Map<string, Interval[]>();
+  const tasks = entries.filter(p => s.includeUnpaid || p.isPaid).flatMap(p => {
+    const names = p.role === 'group' ? p.members : [p.fullName];
+    const keys = new Set(['id:' + p.id, ...names.map(person).filter(Boolean)]);
+    const calendars = [...keys].map(key => {
+      if (!people.has(key)) people.set(key, []);
+      return people.get(key)!;
+    });
+    const start = minutes(p.preferredTime?.from ?? s.from);
+    const end = minutes(p.preferredTime?.to ?? s.to);
+    return (p.forms ?? []).map((f, form) => ({
+      name: p.fullName, school: p.school ?? '', groupSize: p.role === 'group' ? p.members.length : 0,
+      description: f.description, weapon: f.type === 'weapon',
+      id: p.id, form, calendars, constrained: !!p.preferredTime,
+      start: Math.max(minutes(s.from), start), end: Math.min(minutes(s.to), end),
+    }));
+  });
+
+  // Сначала резервируем узкие окна. В каждом раунде берём по одной форме от заявки.
+  tasks.sort((a, b) => Number(b.constrained) - Number(a.constrained)
+    || (a.end - a.start) - (b.end - b.start) || a.form - b.form || a.end - b.end);
+  const slots: Slot[] = [];
+  let nextMat = 0;
+  for (const task of tasks) {
+    let best = Infinity;
+    let mat = nextMat;
+    for (let i = 0; i < mats.length; i++) {
+      const index = (nextMat + i) % mats.length;
+      const time = earliest(task.start, task.end, s.duration, [breaks, mats[index], ...task.calendars]);
+      if (time < best) { best = time; mat = index; }
+      if (best === task.start) break;
+    }
+    if (!Number.isFinite(best)) continue;
+    const end = best + s.duration;
+    const { id, form, name, school, groupSize, description, weapon } = task;
+    slots.push({ id, form, name, school, groupSize, description, weapon, mat: mat + 1, from: clock(best), to: clock(end) });
+    // Запас с обеих сторон нужен и для вставки в свободные окна перед поздними выступлениями.
+    for (const calendar of [mats[mat], ...task.calendars]) {
+      const busy = { start: best - s.gap, end: end + s.gap };
+      const i = calendar.findIndex(b => b.start > busy.start);
+      if (i < 0) calendar.push(busy);
+      else calendar.splice(i, 0, busy);
+    }
+    nextMat = (mat + 1) % mats.length;
+  }
+  return slots.sort((a,b) => a.from.localeCompare(b.from) || a.mat - b.mat);
+}

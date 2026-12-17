@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import logo from '@/assets/brand/logo.png';
 import { emailError, suggestEmail } from '@/lib/email';
 import {
+  CLOSURE_MESSAGE, PERFORMER_REGISTRATION_OPEN,
   FORM_FEE, MAX_FORMS, MAX_MEMBERS, MAX_PER_TYPE, SPECTATOR_FEE, feeOf, parseRegistration, rub,
   type FormType, type RegisterResult, type Role,
 } from '@/lib/registration';
@@ -115,6 +116,11 @@ export default function RegistrationForm() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(parsed.data),
       });
+      if (res.status === 410) {
+        setError(CLOSURE_MESSAGE);
+        setSending(false);
+        return;
+      }
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const r: RegisterResult = await res.json();
       if (r.paymentNeeded) {
@@ -187,28 +193,30 @@ export default function RegistrationForm() {
 
   return (
     <>
-      <h2><BrandText text="Запись на фестиваль" /></h2>
-      <p className="lead">Зрителем, участником или группой — заполните форму ниже.</p>
+      <h2><BrandText text={PERFORMER_REGISTRATION_OPEN ? 'Запись на фестиваль' : 'Запись зрителей'} /></h2>
+      <p className="lead">{PERFORMER_REGISTRATION_OPEN ? 'Зрителем, участником или группой — заполните форму ниже.' : CLOSURE_MESSAGE}</p>
 
       <form ref={formRef} onSubmit={onSubmit} noValidate>
-        <div className="field">
-          <span className="label">Как участвуете <span className="req">*</span></span>
-          <div className="seg seg-3" role="radiogroup">
-            <input type="radio" id="r-spectator" name="role" checked={role === 'spectator'}
-              onChange={() => setRole('spectator')} />
-            <label htmlFor="r-spectator">Зритель</label>
-            <input type="radio" id="r-athlete" name="role" checked={role === 'athlete'}
-              onChange={() => setRole('athlete')} />
-            <label htmlFor="r-athlete">Спортсмен</label>
-            <input type="radio" id="r-group" name="role" checked={role === 'group'}
-              onChange={() => setRole('group')} />
-            <label htmlFor="r-group">Группа</label>
+        {PERFORMER_REGISTRATION_OPEN && (
+          <div className="field">
+            <span className="label">Как участвуете <span className="req">*</span></span>
+            <div className="seg seg-3" role="radiogroup">
+              <input type="radio" id="r-spectator" name="role" checked={role === 'spectator'}
+                onChange={() => setRole('spectator')} />
+              <label htmlFor="r-spectator">Зритель</label>
+              <input type="radio" id="r-athlete" name="role" checked={role === 'athlete'}
+                onChange={() => setRole('athlete')} />
+              <label htmlFor="r-athlete">Спортсмен</label>
+              <input type="radio" id="r-group" name="role" checked={role === 'group'}
+                onChange={() => setRole('group')} />
+              <label htmlFor="r-group">Группа</label>
+            </div>
+            <p className="forms-hint">
+              Зритель — {rub(SPECTATOR_FEE)}. Спортсмен — {rub(FORM_FEE)} за каждую форму.
+              Группа — {rub(FORM_FEE)} за каждую форму каждого участника, руководитель не платит.
+            </p>
           </div>
-          <p className="forms-hint">
-            Зритель — {rub(SPECTATOR_FEE)}. Спортсмен — {rub(FORM_FEE)} за каждую форму.
-            Группа — {rub(FORM_FEE)} за каждую форму каждого участника, руководитель не платит.
-          </p>
-        </div>
+        )}
 
         <div className="field">
           <label htmlFor="fullName">{role === 'group' ? 'Имя и фамилия руководителя' : 'Имя и фамилия'} <span className="req">*</span></label>

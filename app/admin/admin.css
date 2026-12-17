@@ -341,3 +341,34 @@
   .adm-member-row input { padding-inline: 5px; }
   .adm-form-row .adm-seg button { flex: 1; padding-inline: 6px; }
 }
+.adm-time { display: block; margin-bottom: 6px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.adm-time-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.adm-time-fields label { display: flex; flex: 1 1 132px; gap: 6px; align-items: center; font-size: 14px; }
+.adm-time-fields input { min-height: 42px; }
+
+/* Расписание */
+.sch-settings {
+  min-width: 0; margin: 0; padding: 20px; display: grid; gap: 16px;
+  background: white; border: 1px solid var(--adm-line); border-radius: 16px; font-size: 14px;
+}
+.sch-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.sch-fields label { display: grid; gap: 6px; color: var(--ink-soft); }
+.sch-settings input:is([type=number],[type=time]) {
+  min-width: 0; height: 42px; padding: 8px 10px; font: inherit; color: var(--ink);
+  border: 1px solid var(--adm-line); border-radius: 9px; background: white;
+}
+.sch-settings input:focus-visible { outline: 2px solid var(--ink); }
+.sch-settings input[type=checkbox] { margin: 0; accent-color: var(--ink); width: 16px; height: 16px; }
+.sch-line, .sch-line label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sch-line > span:not([class]) { color: var(--ink-soft); }
+.sch-actions { border-top: 1px solid var(--adm-line); padding-top: 16px; }
+.sch-actions .adm-send { padding: 10px 14px; }
+.sch-board h2 { margin: 28px 0 16px; font: 500 20px var(--sans); text-align: left; }
+.sch-board td:first-child { white-space: nowrap; font-variant-numeric: tabular-nums; width: 1%; }
+.sch-board td:not(:first-child) { min-width: 230px; }
+.sch-board td div { margin-top: 6px; }
+.sch-break { background: #fdf4f3; color: var(--red); font-weight: 500; }
+.sch-warning { padding: 16px; border-radius: 12px; background: #fff3dc; color: #824a00; margin-bottom: 16px; font-size: 14px; }
+.sch-warning summary { cursor: pointer; font-weight: 500; }
+.sch-warning ul { margin-bottom: 0; padding-left: 20px; }
+.sch-public { display: inline-block; margin-top: 16px; color: var(--red); font-size: 14px; }

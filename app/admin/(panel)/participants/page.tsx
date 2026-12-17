@@ -81,6 +81,9 @@ export default async function Page({ searchParams }: Props) {
                       <td>{a.school || <span className="muted">—</span>}</td>
                       <td>{a.experience || <span className="muted">—</span>}</td>
                       <td>
+                        {a.preferredTime && (
+                          <b className="adm-time">{a.preferredTime.from}–{a.preferredTime.to}</b>
+                        )}
                         <ul className="adm-forms">
                           {a.forms?.map((f, j) => (
                             <li key={j}>

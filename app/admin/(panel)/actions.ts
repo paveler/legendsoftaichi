@@ -4,6 +4,7 @@ import { getAdmin } from '@/lib/admin-session';
 import { revalidatePath } from 'next/cache';
 import { postData } from '@/lib/directual-api';
 import { parseRequestEdit } from '@/lib/participant-edit';
+import { parsePreferredTime, type PreferredTime } from '@/lib/preferred-time';
 import { parseRegistration } from '@/lib/registration';
 import { createParticipant, saveParticipantData, setParticipantPaid } from '@/lib/participants';
 
@@ -43,12 +44,15 @@ export async function updateRequest(
   id: string,
   raw: Record<string, unknown>,
   edit: unknown,
+  time?: PreferredTime | null,
 ): Promise<{ ok: true } | { ok: false; errors?: string[] }> {
-  if (!(await getAdmin())) return { ok: false };
+  if (!id?.trim() || !(await getAdmin())) return { ok: false };
   const parsed = parseRequestEdit(raw, edit);
   if (!parsed.ok) return parsed;
+  const interval = time == null ? time : parsePreferredTime(time);
+  if (time != null && !interval) return { ok: false, errors: ['preferredTime'] };
   try {
-    await saveParticipantData(id, { ...raw, ...parsed.data });
+    await saveParticipantData(id, { ...raw, ...parsed.data }, raw.role === 'spectator' ? undefined : interval);
     revalidatePath('/admin', 'layout');
     return { ok: true };
   } catch (e) {
@@ -60,12 +64,15 @@ export async function updateRequest(
 export async function createRequest(
   input: unknown,
   isPaid: boolean,
+  time?: PreferredTime,
 ): Promise<{ ok: true } | { ok: false; errors?: string[] }> {
   try {
     if (typeof isPaid !== 'boolean' || !(await getAdmin())) return { ok: false };
     const parsed = parseRegistration(input);
     if (!parsed.ok) return parsed;
-    await createParticipant(parsed.data, isPaid);
+    const interval = parsePreferredTime(time);
+    if (time !== undefined && !interval) return { ok: false, errors: ['preferredTime'] };
+    await createParticipant(parsed.data, isPaid, parsed.data.role === 'spectator' ? undefined : interval ?? undefined);
     revalidatePath('/admin', 'layout');
     return { ok: true };
   } catch (e) {

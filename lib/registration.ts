@@ -14,6 +14,10 @@ export const SPECTATOR_FEE = 1000;
 export const FORM_FEE = 1000;
 
 export type Role = 'spectator' | 'athlete' | 'group';
+// Ограничение действует только на публичном сайте. Организаторы по-прежнему могут добавлять заявки.
+export const PERFORMER_REGISTRATION_OPEN = false;
+export const CLOSURE_MESSAGE = 'Регистрация спортсменов и групп закрыта. До встречи на фестивале 19 декабря!';
+
 export type FormType = 'empty' | 'weapon';
 
 export const feeOf = (role: Role, formsCount: number, membersCount = 0) =>
