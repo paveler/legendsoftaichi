@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { Performance } from '@/lib/schedule';
 import type { PreferredTime } from '@/lib/preferred-time';
+import { SITE_NAME, VENUE } from '@/lib/site';
 import { plural } from '@/lib/plural';
 
 const normalize = (s: string) => s.toLowerCase().replace(/ё/g, 'е');
@@ -26,6 +27,8 @@ export default function Program({ slots, breaks, mats }: {
   const pauses = new Map((query.trim() ? [] : breaks).map(b => [b.from, b.to]));
   const times = [...new Set([...rows.keys(), ...pauses.keys()])].sort();
 
+  const summary = `${count} ${plural(count, 'выступление', 'выступления', 'выступлений')}`;
+
   return (
     <section className="program-body">
       <div className="program-tools">
@@ -38,8 +41,15 @@ export default function Program({ slots, breaks, mats }: {
         </div>
       </div>
       <div className="program-total">
-        <span role="status">{count} {plural(count, 'выступление', 'выступления', 'выступлений')}</span>
-        <span>Московское время</span>
+        <span role="status">{summary} · МСК</span>
+        <button className="program-print" type="button" disabled={!count} onClick={() => window.print()}
+          title="Распечатать расписание с текущими фильтрами">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+            strokeLinejoin="round" strokeLinecap="round" aria-hidden="true">
+            <path d="M6 8V3h12v5M6 17H3V8h18v9h-3M6 14h12v7H6zM17 11h1" />
+          </svg>
+          Печать
+        </button>
       </div>
       {!count ? (
         <div className="program-notice">
@@ -65,6 +75,36 @@ export default function Program({ slots, breaks, mats }: {
           </div>
         );
       })}
+      {count > 0 && (
+        <table className="program-sheet">
+          <colgroup><col /><col /><col /><col /></colgroup>
+          <thead>
+            <tr><th colSpan={4}>
+              <div className="sheet-title"><strong>{SITE_NAME} · Расписание</strong><span>19 декабря 2026</span></div>
+              <div className="sheet-meta">{VENUE.city}, {VENUE.name} · {VENUE.street}</div>
+              <div className="sheet-meta">
+                {mat ? `Ковёр № ${mat}` : 'Все ковры'} · {summary}{query.trim() && ` · Поиск «${query.trim()}»`}
+              </div>
+            </th></tr>
+            <tr><th>Время, МСК</th><th>Ковёр</th><th>Участник или группа</th><th>Выступление</th></tr>
+          </thead>
+          <tbody>
+            {times.map(time => rows.get(time)?.map(s => (
+              <tr key={time + '-' + s.mat}>
+                <td>{s.from}–{s.to}</td>
+                <td>{s.mat}</td>
+                <td>
+                  <strong>{s.groupSize ? s.school || 'Группа' : s.name}</strong>
+                  {s.groupSize ? <small>Группа · {s.groupSize} чел. · Рук. {s.name}</small> : s.school && <small>{s.school}</small>}
+                </td>
+                <td>{s.description}<small>{s.weapon ? 'С оружием' : 'Без оружия'}</small></td>
+              </tr>
+            )) ?? (
+              <tr key={time} className="sheet-break"><td>{time}–{pauses.get(time)}</td><td colSpan={3}>Перерыв</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </section>
   );
 }
