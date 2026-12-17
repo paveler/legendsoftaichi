@@ -16,12 +16,19 @@ export async function loadRoster() {
 
 type Row = { id: string; data?: Schedule | string };
 
+function withGroupDefaults(settings: Schedule['settings']) {
+  return Object.assign({ groupsFirst: defaults.groupsFirst, groupStart: defaults.groupStart }, settings);
+}
+
 export async function readSchedule(endpoint: 'edit' | 'public' = 'edit'): Promise<Schedule> {
   const { payload } = await getData<Row>('festival_schedule', endpoint, {}, endpoint === 'public' ? 'public' : 'admin');
   const row = payload.find(r => r.id === '1');
   if (!row) throw new Error('Расписание не найдено');
   const data = typeof row.data === 'string' ? JSON.parse(row.data || '{}') : row.data;
   if (!data || !Object.keys(data).length) return { settings: defaults };
+  // В уже опубликованных расписаниях ещё нет настроек групп. Сами слоты не меняем.
+  data.settings = withGroupDefaults(data.settings);
+  if (data.plan) data.plan.settings = withGroupDefaults(data.plan.settings);
   if (settingsError(data.settings) || (data.plan && (settingsError(data.plan.settings) || !Array.isArray(data.plan.slots)))) {
     throw new Error('Неизвестный формат расписания');
   }

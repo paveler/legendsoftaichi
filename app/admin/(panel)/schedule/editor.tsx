@@ -6,6 +6,7 @@ import { saveSchedule } from './actions';
 
 function sameSettings(a: Settings, b: Settings) {
   return a.from === b.from && a.to === b.to && a.mats === b.mats && a.gap === b.gap &&
+    a.groupsFirst === b.groupsFirst && a.groupStart === b.groupStart &&
     a.duration === b.duration && a.includeUnpaid === b.includeUnpaid && a.breaks.length === b.breaks.length &&
     a.breaks.every((item, i) => item.from === b.breaks[i].from && item.to === b.breaks[i].to);
 }
@@ -72,6 +73,24 @@ export default function Editor({ initial, entries, roster }: {
           <label>Окончание<input type="time" value={settings.to} onChange={e => update({ to: e.target.value })} /></label>
           {numberField('duration', 'Выступление, мин')}
           {numberField('gap', 'Интервал, мин')}
+        </div>
+        <div className="sch-line">
+          <label><input type="checkbox" checked={settings.groupsFirst}
+            onChange={e => update({ groupsFirst: e.target.checked })} />Сначала группы</label>
+          {!settings.groupsFirst && (
+            <>
+              <label>Начало групп
+                <input type="time" value={settings.groupStart} min={settings.from} max={settings.to}
+                  onChange={e => update({ groupStart: e.target.value })} />
+              </label>
+              {settings.groupStart && (
+                <button className="adm-cancel" onClick={() => update({ groupStart: '' })}>Очистить</button>
+              )}
+            </>
+          )}
+          <span>{settings.groupsFirst
+            ? 'Группы выступают на всех коврах, затем начинаются личные выступления.'
+            : `Группы выступают на ковре № 1 с ${settings.groupStart || settings.from}. Остальные ковры доступны с начала фестиваля.`}</span>
         </div>
         <div className="sch-line">
           <b>Перерывы на всех коврах</b>
