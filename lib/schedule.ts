@@ -60,7 +60,15 @@ function clock(t: number) {
 
 // В личной и групповой заявках имя и фамилия могут быть записаны в разном порядке.
 function person(name: string) {
-  return name.toLowerCase().replace(/ё/g, 'е').trim().split(/\s+/).sort().join(' ');
+  return (name.normalize('NFKC').toLowerCase().replace(/ё/g, 'е').match(/[\p{L}\p{N}]+/gu) ?? [])
+    .sort().join(' ');
+}
+
+function performers(p: Entry) {
+  const names = p.role === 'group' ? p.members : [p.fullName];
+  const keys = new Set(names.map(person).filter(Boolean));
+  if (!keys.size) keys.add('id:' + p.id);
+  return keys;
 }
 
 type Interval = { start: number; end: number };
@@ -84,15 +92,84 @@ function earliest(start: number, limit: number, duration: number, calendars: Int
 export function distribute(entries: Entry[], s: Settings): Slot[] {
   const error = settingsError(s);
   if (error) throw new Error(error);
+  const selected = entries.filter(p => s.includeUnpaid || p.isPaid);
+  const names = new Map(selected.map(p => [p.id, performers(p)]));
+  const base = place(selected, s, names, 0);
+
+  // Хотим дать человеку отдых хотя бы на одну обычную форму между выходами.
+  // Сравниваем готовые сетки, чтобы из-за отдыха не потерять выступления в узких окнах.
+  const rest = s.duration + s.gap;
+  function consecutive(slots: Slot[]) {
+    const lastEnd = new Map<string, number>();
+    let count = 0;
+    for (const slot of slots) {
+      for (const name of names.get(slot.id)!) {
+        const previous = lastEnd.get(name);
+        if (previous !== undefined && minutes(slot.from) - previous < s.gap + rest) count++;
+        lastEnd.set(name, minutes(slot.to));
+      }
+    }
+    return count;
+  }
+
+  if (!consecutive(base)) return base;
+  separateNeighbors(base, selected, names, s, rest);
+  const repeats = consecutive(base);
+  if (!repeats) return base;
+  const spaced = place(selected, s, names, rest);
+  const placed = new Set(spaced.map(slot => slot.id + ':' + slot.form));
+  if (base.some(slot => !placed.has(slot.id + ':' + slot.form))) return base;
+  return consecutive(spaced) < repeats ? spaced : base;
+}
+
+// Сначала пробуем обменять равные по длине выступления без изменения сетки.
+function separateNeighbors(slots: Slot[], entries: Entry[], names: Map<string, Set<string>>, s: Settings, rest: number) {
+  const byId = new Map(entries.map(p => [p.id, p]));
+  // В календарях хранятся ссылки на слоты, поэтому обмен временем виден всем участникам.
+  const busy = new Map<string, Slot[]>();
+  for (const slot of slots) {
+    for (const key of names.get(slot.id)!) {
+      if (!busy.has(key)) busy.set(key, []);
+      busy.get(key)!.push(slot);
+    }
+  }
+
+  function fits(who: Slot, when: Slot) {
+    const window = byId.get(who.id)!.preferredTime;
+    if (window && (when.from < window.from || when.to > window.to)) return false;
+    const start = minutes(when.from) - s.gap - rest;
+    const end = minutes(when.to) + s.gap + rest;
+    for (const key of names.get(who.id)!) {
+      for (const other of busy.get(key)!) {
+        if (other !== who && minutes(other.from) < end && minutes(other.to) > start) return false;
+      }
+    }
+    return true;
+  }
+
+  for (const a of slots) {
+    if (fits(a, a)) continue;
+    const length = minutes(a.to) - minutes(a.from);
+    const b = slots.find(candidate =>
+      candidate.from !== a.from && minutes(candidate.to) - minutes(candidate.from) === length &&
+      (!s.groupsTogether || byId.get(a.id)!.role === byId.get(candidate.id)!.role) &&
+      fits(a, candidate) && fits(candidate, a));
+    if (!b) continue;
+    const { from, to, mat } = a;
+    Object.assign(a, { from: b.from, to: b.to, mat: b.mat });
+    Object.assign(b, { from, to, mat });
+  }
+  slots.sort((a, b) => a.from.localeCompare(b.from) || a.mat - b.mat);
+}
+
+function place(entries: Entry[], s: Settings, names: Map<string, Set<string>>, rest: number): Slot[] {
   const breaks = s.breaks.map(b => ({ start: minutes(b.from), end: minutes(b.to) })).sort((a,b) => a.start-b.start);
   const mats = Array.from({ length: s.mats }, () => [] as Interval[]);
   const people = new Map<string, Interval[]>();
   const groupStart = minutes(s.groupsTogether && s.groupStart ? s.groupStart : s.from);
-  const tasks = entries.filter(p => s.includeUnpaid || p.isPaid).flatMap(p => {
+  const tasks = entries.flatMap(p => {
     const group = p.role === 'group';
-    const names = group ? p.members : [p.fullName];
-    const keys = new Set(['id:' + p.id, ...names.map(person).filter(Boolean)]);
-    const calendars = [...keys].map(key => {
+    const calendars = [...names.get(p.id)!].map(key => {
       if (!people.has(key)) people.set(key, []);
       return people.get(key)!;
     });
@@ -128,11 +205,19 @@ export function distribute(entries: Entry[], s: Settings): Slot[] {
     const start = task.dedicated ? task.start : Math.max(task.start, soloStart);
     let best = Infinity;
     let mat = nextMat;
-    for (let i = 0; i < (task.dedicated ? 1 : mats.length); i++) {
-      const index = task.dedicated ? s.groupMat - 1 : (nextMat + i) % mats.length;
-      const time = earliest(start, task.end, task.duration, [breaks, mats[index], ...task.calendars]);
-      if (time < best) { best = time; mat = index; }
-      if (best === start) break;
+    // Дополнительный отдых ограничивает только исполнителей. Свободный ковёр
+    // можно занять другим выступлением. При нехватке времени снимаем только отдых.
+    const rested = rest ? task.calendars.map(calendar =>
+      calendar.map(b => ({ start: b.start - rest, end: b.end + rest }))
+    ) : null;
+    for (const calendars of rested ? [rested, task.calendars] : [task.calendars]) {
+      for (let i = 0; i < (task.dedicated ? 1 : mats.length); i++) {
+        const index = task.dedicated ? s.groupMat - 1 : (nextMat + i) % mats.length;
+        const time = earliest(start, task.end, task.duration, [breaks, mats[index], ...calendars]);
+        if (time < best) { best = time; mat = index; }
+        if (best === start) break;
+      }
+      if (Number.isFinite(best)) break;
     }
     if (!Number.isFinite(best)) continue;
     const end = best + task.duration;
