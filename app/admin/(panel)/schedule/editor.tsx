@@ -6,7 +6,7 @@ import { saveSchedule } from './actions';
 
 function sameSettings(a: Settings, b: Settings) {
   return a.from === b.from && a.to === b.to && a.mats === b.mats && a.gap === b.gap &&
-    a.groupsFirst === b.groupsFirst && a.groupStart === b.groupStart &&
+    a.groupsTogether === b.groupsTogether && a.groupStart === b.groupStart && a.groupMat === b.groupMat &&
     a.duration === b.duration && a.includeUnpaid === b.includeUnpaid && a.breaks.length === b.breaks.length &&
     a.breaks.every((item, i) => item.from === b.breaks[i].from && item.to === b.breaks[i].to);
 }
@@ -30,7 +30,9 @@ export default function Editor({ initial, entries, roster }: {
   const total = selected.reduce((n,p) => n + (p.forms?.length ?? 0), 0);
 
   function update(patch: Partial<Settings>) {
-    setSettings({ ...settings, ...patch });
+    const next = { ...settings, ...patch };
+    if (Number.isInteger(next.mats) && next.mats > 0) next.groupMat = Math.min(next.groupMat, next.mats);
+    setSettings(next);
     setPreview(undefined);
     setError('');
     setSaved(false);
@@ -75,10 +77,17 @@ export default function Editor({ initial, entries, roster }: {
           {numberField('gap', 'Интервал, мин')}
         </div>
         <div className="sch-line">
-          <label><input type="checkbox" checked={settings.groupsFirst}
-            onChange={e => update({ groupsFirst: e.target.checked })} />Сначала группы</label>
-          {!settings.groupsFirst && (
+          <label><input type="checkbox" checked={settings.groupsTogether}
+            onChange={e => update({ groupsTogether: e.target.checked })} />Группы вместе</label>
+          {settings.groupsTogether && (
             <>
+              <label>Ковёр для групп
+                <select value={settings.groupMat} onChange={e => update({ groupMat: Number(e.target.value) })}>
+                  {Array.from({ length: Math.min(50, settings.mats) }, (_, i) => (
+                    <option key={i} value={i + 1}>Ковёр № {i + 1}</option>
+                  ))}
+                </select>
+              </label>
               <label>Начало групп
                 <input type="time" value={settings.groupStart} min={settings.from} max={settings.to}
                   onChange={e => update({ groupStart: e.target.value })} />
@@ -88,9 +97,9 @@ export default function Editor({ initial, entries, roster }: {
               )}
             </>
           )}
-          <span>{settings.groupsFirst
-            ? 'Группы выступают на всех коврах, затем начинаются личные выступления.'
-            : `Группы выступают на ковре № 1 с ${settings.groupStart || settings.from}. Остальные ковры доступны с начала фестиваля.`}</span>
+          <span>{settings.groupsTogether
+            ? `Группы выступают одним блоком на ковре № ${settings.groupMat} с ${settings.groupStart || settings.from}.`
+            : 'Группы и участники распределяются по всем коврам.'}</span>
         </div>
         <div className="sch-line">
           <b>Перерывы на всех коврах</b>

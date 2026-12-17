@@ -9,21 +9,24 @@ export type Settings = {
   gap: number;
   breaks: PreferredTime[];
   includeUnpaid: boolean;
-  groupsFirst: boolean;
+  groupsTogether: boolean;
   groupStart: string;
+  groupMat: number;
 };
 
 export const defaults: Settings = {
   mats: 2, from: '10:00', to: '18:00', duration: 5, gap: 1, breaks: [], includeUnpaid: true,
-  groupsFirst: false, groupStart: '',
+  groupsTogether: false, groupStart: '', groupMat: 1,
 };
 
 export function settingsError(s: Settings): string {
   if (!s || !parsePreferredTime(s)) return 'Проверьте время начала и окончания фестиваля.';
-  if (typeof s.groupsFirst !== 'boolean' || typeof s.groupStart !== 'string') return 'Проверьте настройки групп.';
-  if (!s.groupsFirst && s.groupStart && (s.groupStart < s.from || !parsePreferredTime({ from: s.groupStart, to: s.to })))
+  if (typeof s.groupsTogether !== 'boolean' || typeof s.groupStart !== 'string') return 'Проверьте настройки групп.';
+  if (s.groupsTogether && s.groupStart && (s.groupStart < s.from || !parsePreferredTime({ from: s.groupStart, to: s.to })))
     return 'Начало групп должно быть в пределах фестиваля и раньше его окончания.';
   if (!Number.isInteger(s.mats) || s.mats < 1 || s.mats > 50) return 'Укажите от 1 до 50 ковров.';
+  if (!Number.isInteger(s.groupMat) || s.groupMat < 1 || s.groupMat > s.mats)
+    return 'Выберите существующий ковёр для групп.';
   if (!Number.isInteger(s.duration) || s.duration < 1 || s.duration > minutes(s.to) - minutes(s.from))
     return 'Укажите длительность в целых минутах в пределах фестиваля.';
   if (!Number.isInteger(s.gap) || s.gap < 0 || s.gap > 1440) return 'Интервал должен быть целым числом минут от 0 до 1440.';
@@ -83,7 +86,7 @@ export function distribute(entries: Entry[], s: Settings): Slot[] {
   const breaks = s.breaks.map(b => ({ start: minutes(b.from), end: minutes(b.to) })).sort((a,b) => a.start-b.start);
   const mats = Array.from({ length: s.mats }, () => [] as Interval[]);
   const people = new Map<string, Interval[]>();
-  const groupStart = minutes(!s.groupsFirst && s.groupStart ? s.groupStart : s.from);
+  const groupStart = minutes(s.groupsTogether && s.groupStart ? s.groupStart : s.from);
   const tasks = entries.filter(p => s.includeUnpaid || p.isPaid).flatMap(p => {
     const group = p.role === 'group';
     const names = group ? p.members : [p.fullName];
@@ -97,31 +100,37 @@ export function distribute(entries: Entry[], s: Settings): Slot[] {
     return (p.forms ?? []).map((f, form) => ({
       name: p.fullName, school: p.school ?? '', groupSize: p.role === 'group' ? p.members.length : 0,
       description: f.description, weapon: f.type === 'weapon',
-      id: p.id, form, group, calendars, constrained: !!p.preferredTime,
+      id: p.id, form, dedicated: group && s.groupsTogether, calendars, constrained: !!p.preferredTime,
       start: Math.max(group ? groupStart : minutes(s.from), start), end: Math.min(minutes(s.to), end),
     }));
   });
 
-  // Резервируем время групп до личных выступлений. Внутри каждого этапа приоритет у узких окон.
-  tasks.sort((a, b) => Number(b.group) - Number(a.group) || Number(b.constrained) - Number(a.constrained)
+  // Если для групп выделен ковёр, заполняем его первым. В общем режиме приоритет только у узких окон.
+  tasks.sort((a, b) => Number(b.dedicated) - Number(a.dedicated) || Number(b.constrained) - Number(a.constrained)
     || (a.end - a.start) - (b.end - b.start) || a.form - b.form || a.end - b.end);
   const slots: Slot[] = [];
   let nextMat = 0;
-  let soloStart = minutes(s.from);
+  let groupBlockOpen = false;
   for (const task of tasks) {
-    const singleMat = task.group && !s.groupsFirst;
-    const start = task.group ? task.start : Math.max(task.start, soloStart);
+    // Между группами с разными временными окнами не вставляем личные выступления.
+    // До первого и после последнего выступления ковёр доступен всем.
+    if (groupBlockOpen && !task.dedicated) {
+      const calendar = mats[s.groupMat - 1];
+      mats[s.groupMat - 1] = [{ start: calendar[0].start, end: calendar[calendar.length - 1].end }];
+      groupBlockOpen = false;
+    }
+    const start = task.start;
     let best = Infinity;
     let mat = nextMat;
-    for (let i = 0; i < (singleMat ? 1 : mats.length); i++) {
-      const index = singleMat ? 0 : (nextMat + i) % mats.length;
+    for (let i = 0; i < (task.dedicated ? 1 : mats.length); i++) {
+      const index = task.dedicated ? s.groupMat - 1 : (nextMat + i) % mats.length;
       const time = earliest(start, task.end, s.duration, [breaks, mats[index], ...task.calendars]);
       if (time < best) { best = time; mat = index; }
       if (best === start) break;
     }
     if (!Number.isFinite(best)) continue;
     const end = best + s.duration;
-    if (task.group && s.groupsFirst) soloStart = Math.max(soloStart, end + s.gap);
+    if (task.dedicated) groupBlockOpen = true;
     const { id, form, name, school, groupSize, description, weapon } = task;
     slots.push({ id, form, name, school, groupSize, description, weapon, mat: mat + 1, from: clock(best), to: clock(end) });
     // Запас с обеих сторон нужен и для вставки в свободные окна перед поздними выступлениями.

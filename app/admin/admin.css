@@ -353,7 +353,7 @@
 }
 .sch-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
 .sch-fields label { display: grid; gap: 6px; color: var(--ink-soft); }
-.sch-settings input:is([type=number],[type=time]) {
+.sch-settings select, .sch-settings input:is([type=number],[type=time]) {
   min-width: 0; height: 42px; padding: 8px 10px; font: inherit; color: var(--ink);
   border: 1px solid var(--adm-line); border-radius: 9px; background: white;
 }

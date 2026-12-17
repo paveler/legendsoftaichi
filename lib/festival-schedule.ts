@@ -17,7 +17,14 @@ export async function loadRoster() {
 type Row = { id: string; data?: Schedule | string };
 
 function withGroupDefaults(settings: Schedule['settings']) {
-  return Object.assign({ groupsFirst: defaults.groupsFirst, groupStart: defaults.groupStart }, settings);
+  // В старой версии снятая галка «Сначала группы» означала один ковёр.
+  const { groupsFirst, ...rest } = settings as Schedule['settings'] & { groupsFirst?: boolean };
+  return {
+    ...rest,
+    groupsTogether: rest.groupsTogether ?? (groupsFirst === false),
+    groupStart: rest.groupStart ?? defaults.groupStart,
+    groupMat: rest.groupMat ?? defaults.groupMat,
+  };
 }
 
 export async function readSchedule(endpoint: 'edit' | 'public' = 'edit'): Promise<Schedule> {
@@ -26,7 +33,7 @@ export async function readSchedule(endpoint: 'edit' | 'public' = 'edit'): Promis
   if (!row) throw new Error('Расписание не найдено');
   const data = typeof row.data === 'string' ? JSON.parse(row.data || '{}') : row.data;
   if (!data || !Object.keys(data).length) return { settings: defaults };
-  // В уже опубликованных расписаниях ещё нет настроек групп. Сами слоты не меняем.
+  // Обновляем только настройки, сохраняя опубликованные слоты.
   data.settings = withGroupDefaults(data.settings);
   if (data.plan) data.plan.settings = withGroupDefaults(data.plan.settings);
   if (settingsError(data.settings) || (data.plan && (settingsError(data.plan.settings) || !Array.isArray(data.plan.slots)))) {
