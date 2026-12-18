@@ -27,6 +27,27 @@ export default function Program({ slots, breaks, mats }: {
   const pauses = new Map((query.trim() ? [] : breaks).map(b => [b.from, b.to]));
   const times = [...new Set([...rows.keys(), ...pauses.keys()])].sort();
 
+  const columns = mat ? [mat] : Array.from({ length: mats }, (_, i) => i + 1);
+  // На соседних коврах старт может отличаться на несколько минут.
+  // Совмещаем пересекающиеся выступления в одной строке, сохраняя их точное время.
+  const occupied = new Set<number>();
+  let line = 1;
+  let until = '';
+  const lines = times.map(time => {
+    const items = rows.get(time);
+    if (!items || time >= until || items.some(item => occupied.has(item.mat))) {
+      line++;
+      occupied.clear();
+      until = '';
+    }
+    if (items) {
+      for (const item of items) {
+        occupied.add(item.mat);
+        if (!until || item.to < until) until = item.to;
+      }
+    }
+    return line;
+  });
   const summary = `${count} ${plural(count, 'выступление', 'выступления', 'выступлений')}`;
 
   return (
@@ -56,25 +77,33 @@ export default function Program({ slots, breaks, mats }: {
           <strong>Выступлений не найдено</strong>
           <p><button onClick={() => { setQuery(''); setMat(0); }}>Сбросить фильтры</button></p>
         </div>
-      ) : times.map(time => {
-        const items = rows.get(time);
-        const commonEnd = items ? (items.every(s => s.to === items[0].to) ? items[0].to : null) : pauses.get(time);
-        return (
-          <div key={time} className={'program-row' + (!items ? ' pause' : '')}>
-            <div className="program-hour"><time>{time}</time>{commonEnd && <span>до {commonEnd}</span>}</div>
-            {items ? <div className="program-items">
-              {items.map(s => (
-                <article key={s.mat}>
-                  <span className="program-mat">Ковёр {s.mat}{!commonEnd && ` · до ${s.to}`}</span>
-                  <h2>{s.groupSize ? s.school || 'Группа' : s.name}</h2>
-                  {s.groupSize ? <p>Группа · {s.groupSize} чел. · Рук. {s.name}</p> : s.school && <p>{s.school}</p>}
-                  <div>{s.description} <span>{s.weapon ? 'с оружием' : 'без оружия'}</span></div>
-                </article>
-              ))}
-            </div> : <strong>Перерыв</strong>}
-          </div>
-        );
-      })}
+      ) : (
+        <div className="program-columns">
+          {columns.map(n => (
+            <section className="program-column" style={{ gridRow: `1 / span ${line}` }} key={n} aria-label={`Ковёр ${n}`}>
+              <h2>Ковёр {n}</h2>
+              {times.map((time, order) => {
+                const s = rows.get(time)?.find(item => item.mat === n);
+                const pause = pauses.get(time);
+                if (!s && !pause) return null;
+                return (
+                  <div key={time} style={{ order, gridRow: lines[order] }} className={'program-row' + (pause ? ' pause' : '')}>
+                    <div className="program-hour"><time>{time}</time><span>до {s?.to ?? pause}</span></div>
+                    {s ? (
+                      <article>
+                        <span className="program-mat">Ковёр {s.mat}</span>
+                        <h3>{s.groupSize ? s.school || 'Группа' : s.name}</h3>
+                        {s.groupSize ? <p>Группа · {s.groupSize} чел. · Рук. {s.name}</p> : s.school && <p>{s.school}</p>}
+                        <div>{s.description} <span>{s.weapon ? 'с оружием' : 'без оружия'}</span></div>
+                      </article>
+                    ) : <strong>Перерыв</strong>}
+                  </div>
+                );
+              })}
+            </section>
+          ))}
+        </div>
+      )}
       {count > 0 && (
         <table className="program-sheet">
           <colgroup><col /><col /><col /><col /></colgroup>

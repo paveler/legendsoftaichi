@@ -1,5 +1,5 @@
 import { getAdmin } from '@/lib/admin-session';
-import { loadRoster, readSchedule } from '@/lib/festival-schedule';
+import { loadRoster, readSchedule, scheduleVersion } from '@/lib/festival-schedule';
 import AdminPage, { AdminError } from '../admin-page';
 import { ADMIN_NAV } from '../nav';
 import Editor from './editor';
@@ -11,7 +11,7 @@ export default async function Page() {
     const [schedule, roster] = await Promise.all([readSchedule(), loadRoster()]);
     return (
       <AdminPage title={title} hint={hint}>
-        <Editor initial={schedule} {...roster} />
+        <Editor version={scheduleVersion(schedule)} initial={schedule} {...roster} />
       </AdminPage>
     );
   } catch (e) {

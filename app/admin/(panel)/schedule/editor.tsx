@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { distribute, settingsError, type Entry, type Plan, type Schedule, type Settings } from '@/lib/schedule';
+import { useRef, useState } from 'react';
+import { distribute, settingsError, swapSlots, type Swap, type Entry, type Plan, type Schedule, type Settings } from '@/lib/schedule';
 import { saveSchedule } from './actions';
 
 function sameSettings(a: Settings, b: Settings) {
@@ -15,15 +15,41 @@ function title(p: Entry) {
   return p.role === 'group' ? (p.school || 'Группа') + ' · ' + p.members.length + ' чел.' : p.fullName;
 }
 
-export default function Editor({ initial, entries, roster }: {
-  initial: Schedule; entries: Entry[]; roster: string;
+export default function Editor({ initial, entries, roster, version }: {
+  initial: Schedule; entries: Entry[]; roster: string; version: string;
 }) {
   const [settings, setSettings] = useState(initial.settings);
   const [preview, setPreview] = useState<Plan>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
-  const plan = preview ?? initial.plan;
+  const [history, setHistory] = useState<{ plan: Plan; swap: Swap }[]>([]);
+  const [selectedCell, setSelectedCell] = useState<number | null>(null);
+  const [swapError, setSwapError] = useState('');
+  const plan = history.at(-1)?.plan ?? preview ?? initial.plan;
+  const publishing = !!preview || history.length > 0;
+
+  function resetSwaps() {
+    if (history.length && !window.confirm('Отменить несохранённые перестановки?')) return false;
+    setHistory([]);
+    setSelectedCell(null);
+    setSwapError('');
+    return true;
+  }
+
+  function exchange(a: number, b: number) {
+    if (!plan || saving) return;
+    setSelectedCell(null);
+    setSwapError('');
+    if (a === b) return;
+    const swap: Swap = [a, b];
+    const result = swapSlots(plan, entries, swap);
+    if (typeof result === 'string') return setSwapError(result);
+    setHistory([...history, { plan: result, swap }]);
+    setSaved(false);
+    setError('');
+  }
+
   const changed = !sameSettings(settings, initial.settings);
   const selected = entries.filter(p => settings.includeUnpaid || p.isPaid);
   const groups = selected.filter(p => p.role === 'group');
@@ -31,6 +57,7 @@ export default function Editor({ initial, entries, roster }: {
   const total = selected.reduce((n,p) => n + (p.forms?.length ?? 0), 0);
 
   function update(patch: Partial<Settings>) {
+    if (!resetSwaps()) return;
     const next = { ...settings, ...patch };
     if (Number.isInteger(next.mats) && next.mats > 0) next.groupMat = Math.min(next.groupMat, next.mats);
     setSettings(next);
@@ -43,18 +70,23 @@ export default function Editor({ initial, entries, roster }: {
     const message = settingsError(settings);
     setError(message);
     setSaved(false);
-    if (!message) setPreview({ settings, roster, slots: distribute(entries, settings) });
+    if (!message && resetSwaps()) setPreview({ settings, roster, slots: distribute(entries, settings) });
   }
 
   async function save() {
     const message = settingsError(settings);
     if (message) return setError(message);
     setSaving(true);
-    const result = await saveSchedule(settings, preview?.roster).catch(() => ({ error: 'Не удалось сохранить. Повторите попытку.' }));
+    const result = await saveSchedule(settings, publishing ? {
+      roster, version, generate: !!preview, swaps: history.map(item => item.swap),
+    } : undefined).catch(() => ({ error: 'Не удалось сохранить. Повторите попытку.' }));
     setSaving(false);
     setError(result.error);
     if (!result.error) {
       setPreview(undefined);
+      setHistory([]);
+      setSelectedCell(null);
+      setSwapError('');
       setSaved(true);
     }
   }
@@ -133,12 +165,12 @@ export default function Editor({ initial, entries, roster }: {
         </div>
         <div className="sch-line sch-actions">
           <button className="adm-btn" onClick={generate}>Распределить</button>
-          <button className="adm-send" onClick={save} disabled={!preview && !changed && !!initial.plan}>
-            {saving ? 'Сохраняем…' : preview ? 'Сохранить и опубликовать' : 'Сохранить настройки'}
+          <button className="adm-send" onClick={save} disabled={!publishing && !changed && !!initial.plan}>
+            {saving ? 'Сохраняем…' : publishing ? 'Сохранить и опубликовать' : 'Сохранить настройки'}
           </button>
           {error ? <span className="adm-fail" role="alert">{error}</span>
             : saved ? <span className="adm-ok" role="status">Сохранено ✓</span>
-            : preview || changed ? <span role="status">Изменения не сохранены</span> : null}
+            : publishing || changed ? <span role="status">Изменения не сохранены</span> : null}
         </div>
       </fieldset>
       <a className="sch-public" href="/schedule" target="_blank" rel="noopener">Открыть публичное расписание ↗</a>
@@ -147,14 +179,41 @@ export default function Editor({ initial, entries, roster }: {
           {(!sameSettings(settings, plan.settings) || plan.roster !== roster) && (
             <p className="adm-fail" role="alert">Настройки или заявки изменились. Ниже сохранённое расписание. Распределите заново, чтобы его обновить.</p>
           )}
-          <Board entries={entries} plan={plan} />
+          <div className="sch-swap-tools">
+            <span role="status" className={swapError || error ? 'adm-fail' : undefined}>
+              {swapError || error || (selectedCell !== null
+                ? `Ковёр ${plan.slots[selectedCell].mat}, ${plan.slots[selectedCell].from} · Выберите второе выступление`
+                : 'Перетащите выступление на другое или нажмите на две ячейки по очереди.')}
+            </span>
+            {selectedCell !== null && <button className="adm-send" onClick={() => setSelectedCell(null)}>Снять выбор</button>}
+            {history.length > 0 && <>
+              <button className="adm-send" disabled={saving} onClick={() => {
+                setHistory(history.slice(0, -1));
+                setSelectedCell(null);
+                setSwapError('');
+                setError('');
+              }}>Отменить обмен</button>
+              <button className="adm-btn" disabled={saving} onClick={save}>{saving ? 'Сохраняем…' : 'Сохранить и опубликовать'}</button>
+            </>}
+          </div>
+          <Board entries={entries} plan={plan} disabled={saving} selected={selectedCell}
+            select={i => {
+              setSwapError('');
+              if (selectedCell === null) setSelectedCell(i);
+              else exchange(selectedCell, i);
+            }} exchange={exchange} />
         </>
       )}
     </>
   );
 }
 
-function Board({ entries, plan }: { entries: Entry[]; plan: Plan }) {
+function Board({ entries, plan, disabled, selected, select, exchange }: {
+  entries: Entry[]; plan: Plan; disabled: boolean; selected: number | null;
+  select: (i: number) => void; exchange: (a: number, b: number) => void;
+}) {
+  const dragging = useRef<number | null>(null);
+  const [over, setOver] = useState<number | null>(null);
   const { settings, slots } = plan;
   const byId = new Map(entries.map(p => [p.id, p]));
   const placed = new Set(slots.map(slot => slot.id + ':' + slot.form));
@@ -169,7 +228,7 @@ function Board({ entries, plan }: { entries: Entry[]; plan: Plan }) {
   });
   const times = [...new Set([...slots.map(s => s.from), ...settings.breaks.map(b => b.from)])].sort();
   const mats = Array.from({ length: settings.mats }, (_,i) => i + 1);
-  const cells = new Map(slots.map(s => [s.from + ':' + s.mat, s]));
+  const cells = new Map(slots.map((s, i) => [s.from + ':' + s.mat, i]));
   return (
     <section className="sch-board">
       <h2>Выступления · {slots.length}</h2>
@@ -189,17 +248,45 @@ function Board({ entries, plan }: { entries: Entry[]; plan: Plan }) {
               <tr key={time}>
                 <td>{time}</td>
                 {mats.map(n => {
-                  const slot = cells.get(time + ':' + n);
-                  if (!slot) return <td key={n} />;
+                  const i = cells.get(time + ':' + n);
+                  if (i === undefined) return <td key={n} />;
+                  const slot = slots[i];
                   const p = byId.get(slot.id);
                   const form = p?.forms?.[slot.form];
                   if (!p || !form) return <td key={n} className="adm-fail">Заявка или форма удалена</td>;
-                  return <td key={n}>
-                    <b className="adm-time">{slot.from}–{slot.to}</b>
-                    <b>{slot.groupSize ? slot.school + ' · ' + slot.groupSize + ' чел.' : slot.name}</b>
-                    <small>{slot.groupSize ? 'Рук. ' + slot.name : slot.school}</small>
-                    <div><span className={'adm-tag ' + (slot.weapon ? 'weapon' : 'empty')}>{slot.weapon ? 'с оружием' : 'без оружия'}</span> {slot.description}</div>
-                    {p.preferredTime && <small>Заявлено {p.preferredTime.from}–{p.preferredTime.to}</small>}
+                  return <td key={n} className="sch-cell">
+                    <button type="button" disabled={disabled} draggable={!disabled}
+                      className={over === i ? 'sch-slot over' : 'sch-slot'}
+                      aria-pressed={selected === i}
+                      onClick={() => select(i)}
+                      onDragStart={e => {
+                        dragging.current = i;
+                        e.dataTransfer.effectAllowed = 'move';
+                        e.dataTransfer.setData('text/plain', slot.from);
+                      }}
+                      onDragOver={e => {
+                        if (dragging.current === null || disabled) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = 'move';
+                        setOver(i);
+                      }}
+                      onDragLeave={e => {
+                        if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setOver(null);
+                      }}
+                      onDragEnd={() => { dragging.current = null; setOver(null); }}
+                      onDrop={e => {
+                        e.preventDefault();
+                        if (dragging.current !== null) exchange(dragging.current, i);
+                        dragging.current = null;
+                        setOver(null);
+                      }}>
+                      <span aria-hidden="true" className="sch-grip">⠿</span>
+                      <b className="adm-time">{slot.from}–{slot.to}</b>
+                      <b>{slot.groupSize ? slot.school + ' · ' + slot.groupSize + ' чел.' : slot.name}</b>
+                      <small>{slot.groupSize ? 'Рук. ' + slot.name : slot.school}</small>
+                      <span className="sch-form"><span className={'adm-tag ' + (slot.weapon ? 'weapon' : 'empty')}>{slot.weapon ? 'с оружием' : 'без оружия'}</span> {slot.description}</span>
+                      {p.preferredTime && <small>Заявлено {p.preferredTime.from}–{p.preferredTime.to}</small>}
+                    </button>
                   </td>;
                 })}
               </tr>

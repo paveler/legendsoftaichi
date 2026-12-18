@@ -240,3 +240,47 @@ function place(entries: Entry[], s: Settings, names: Map<string, Set<string>>, r
   }
   return slots.sort((a,b) => a.from.localeCompare(b.from) || a.mat - b.mat);
 }
+
+// Номер позиции задаёт время и ковёр. При обмене длительность следует за выступлением.
+export type Swap = [number, number];
+
+export function swapSlots(plan: Plan, entries: Entry[], [a, b]: Swap): Plan | string {
+  const { slots, settings: s } = plan;
+  if (!Number.isInteger(a) || !Number.isInteger(b) || !slots[a] || !slots[b] || a === b)
+    return 'Выберите два разных выступления.';
+  const byId = new Map(entries.map(p => [p.id, p]));
+  const first = byId.get(slots[a].id);
+  const second = byId.get(slots[b].id);
+  if (!first || !second) return 'Заявка удалена. Обновите расписание.';
+  if (inGroupBlock(first, s) !== inGroupBlock(second, s))
+    return 'Выступления из отдельного блока групп можно менять только внутри блока.';
+
+  const next = slots.slice();
+  for (const [from, dest] of [[a, b], [b, a]]) {
+    const item = slots[from];
+    const target = slots[dest];
+    const end = minutes(target.from) + minutes(item.to) - minutes(item.from);
+    if (end > minutes(s.to)) return 'Выступление выходит за время окончания фестиваля.';
+    const to = clock(end);
+    const window = byId.get(item.id)!.preferredTime;
+    if (window && (target.from < window.from || to > window.to))
+      return `Выступление не попадает в заявленное время ${window.from}–${window.to}.`;
+    if (s.breaks.some(p => target.from < p.to && to > p.from))
+      return 'Выступление попадает на перерыв.';
+    next[dest] = { ...item, mat: target.mat, from: target.from, to };
+  }
+
+  for (const i of [a, b]) {
+    const item = next[i];
+    const people = performers(byId.get(item.id)!);
+    for (const other of next) {
+      if (item === other || minutes(other.to) + s.gap <= minutes(item.from) ||
+          minutes(item.to) + s.gap <= minutes(other.from)) continue;
+      if (item.mat === other.mat) return `На ковре № ${item.mat} не хватает времени до следующего выступления.`;
+      const entry = byId.get(other.id);
+      if (entry && [...performers(entry)].some(name => people.has(name)))
+        return `Участник уже занят на ковре № ${other.mat} в ${other.from}–${other.to}.`;
+    }
+  }
+  return { ...plan, slots: next };
+}

@@ -42,6 +42,10 @@ export async function readSchedule(endpoint: 'edit' | 'public' = 'edit'): Promis
   return data;
 }
 
+export function scheduleVersion(schedule: Schedule) {
+  return createHash('sha256').update(JSON.stringify(schedule.plan ?? null)).digest('hex');
+}
+
 export async function writeSchedule(data: Schedule) {
   const result = await postData<{ result?: Row[] }>('festival_schedule', 'edit', { id: '1', data });
   if (result.result?.[0]?.id !== '1') throw new Error('Нет подтверждения записи расписания');
