@@ -260,7 +260,7 @@ export function swapSlots(plan: Plan, entries: Entry[], [a, b]: Swap): Plan | st
     const item = slots[from];
     const target = slots[dest];
     const end = minutes(target.from) + minutes(item.to) - minutes(item.from);
-    if (end > minutes(s.to)) return 'Выступление выходит за время окончания фестиваля.';
+    if (end > minutes(s.to) && end > minutes(target.to)) return 'Выступление выходит за время окончания фестиваля.';
     const to = clock(end);
     const window = byId.get(item.id)!.preferredTime;
     if (window && (target.from < window.from || to > window.to))
@@ -283,4 +283,65 @@ export function swapSlots(plan: Plan, entries: Entry[], [a, b]: Swap): Plan | st
     }
   }
   return { ...plan, slots: next };
+}
+
+export type ScheduleEdit =
+  | { kind: 'swap'; cells: Swap }
+  | { kind: 'insert'; id: string; form: number };
+
+export function applyScheduleEdit(plan: Plan, entries: Entry[], edit: ScheduleEdit): Plan | string {
+  if (edit.kind === 'swap') return swapSlots(plan, entries, edit.cells);
+  const { settings: s, slots } = plan;
+  const byId = new Map(entries.map(p => [p.id, p]));
+  const p = byId.get(edit.id);
+  const form = p?.forms?.[edit.form];
+  if (!p || !Number.isInteger(edit.form) || !form || (!s.includeUnpaid && !p.isPaid))
+    return 'Выступление недоступно. Обновите страницу.';
+  if (slots.some(slot => slot.id === p.id && slot.form === edit.form))
+    return 'Выступление уже в расписании.';
+
+  const duration = p.duration ?? s.duration;
+  const names = performers(p);
+  const mats = Array.from({ length: s.mats }, () => [] as Interval[]);
+  const breaks = s.breaks.map(b => ({ start: minutes(b.from), end: minutes(b.to) }));
+  const people: Interval[] = [];
+  const dedicated = inGroupBlock(p, s);
+  let start = minutes(dedicated && s.groupStart ? s.groupStart : s.from);
+  for (const slot of slots) {
+    const busy = { start: minutes(slot.from) - s.gap, end: minutes(slot.to) + s.gap };
+    mats[slot.mat - 1].push(busy);
+    const other = byId.get(slot.id);
+    if (p.id === slot.id || (other && [...performers(other)].some(name => names.has(name)))) people.push(busy);
+    if (!dedicated && s.groupStart && s.groupStart < s.from && other && inGroupBlock(other, s))
+      start = Math.max(start, busy.end);
+  }
+  const sort = (a: Interval, b: Interval) => a.start - b.start;
+  breaks.sort(sort);
+  people.sort(sort);
+  mats.forEach(calendar => calendar.sort(sort));
+
+  // Ручная вставка не сдвигает соседей. Сначала ищем в желаемом окне,
+  // затем разрешаем любой свободный ковёр и продление программы до конца дня.
+  const find = (from: number, to: number): Slot | undefined => {
+    let best = Infinity;
+    let mat = 0;
+    for (const [index, calendar] of mats.entries()) {
+      const time = earliest(from, to, duration, [breaks, calendar, people]);
+      if (time < best || (time === best && dedicated && index + 1 === s.groupMat)) {
+        best = time;
+        mat = index + 1;
+      }
+    }
+    if (!Number.isFinite(best)) return;
+    return {
+      id: p.id, form: edit.form, mat, from: clock(best), to: clock(best + duration),
+      name: p.fullName, school: p.school ?? '', groupSize: p.role === 'group' ? p.members.length : 0,
+      description: form.description, weapon: form.type === 'weapon',
+    };
+  };
+  const window = p.preferredTime;
+  const preferred = window && find(Math.max(start, minutes(window.from)), minutes(window.to));
+  const slot = preferred || find(start, 1439);
+  if (!slot) return 'До конца дня нет места для этого выступления.';
+  return { ...plan, slots: [...slots, slot].sort((a,b) => a.from.localeCompare(b.from) || a.mat - b.mat) };
 }

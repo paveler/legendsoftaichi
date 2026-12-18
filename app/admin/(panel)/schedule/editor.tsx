@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { distribute, settingsError, swapSlots, type Swap, type Entry, type Plan, type Schedule, type Settings } from '@/lib/schedule';
+import { distribute, settingsError, applyScheduleEdit, type ScheduleEdit, type Entry, type Plan, type Schedule, type Settings } from '@/lib/schedule';
 import { saveSchedule } from './actions';
 
 function sameSettings(a: Settings, b: Settings) {
@@ -23,29 +23,42 @@ export default function Editor({ initial, entries, roster, version }: {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
-  const [history, setHistory] = useState<{ plan: Plan; swap: Swap }[]>([]);
+  const [history, setHistory] = useState<{ plan: Plan; change: ScheduleEdit; notice?: string }[]>([]);
   const [selectedCell, setSelectedCell] = useState<number | null>(null);
-  const [swapError, setSwapError] = useState('');
+  const [editError, setEditError] = useState('');
   const plan = history.at(-1)?.plan ?? preview ?? initial.plan;
   const publishing = !!preview || history.length > 0;
 
-  function resetSwaps() {
-    if (history.length && !window.confirm('Отменить несохранённые перестановки?')) return false;
+  function resetChanges() {
+    if (history.length && !window.confirm('Отменить несохранённые изменения расписания?')) return false;
     setHistory([]);
     setSelectedCell(null);
-    setSwapError('');
+    setEditError('');
     return true;
   }
 
+  const last = history.at(-1);
+
   function exchange(a: number, b: number) {
+    if (a === b) return setSelectedCell(null);
+    apply({ kind: 'swap', cells: [a, b] });
+  }
+
+  function apply(change: ScheduleEdit) {
     if (!plan || saving) return;
     setSelectedCell(null);
-    setSwapError('');
-    if (a === b) return;
-    const swap: Swap = [a, b];
-    const result = swapSlots(plan, entries, swap);
-    if (typeof result === 'string') return setSwapError(result);
-    setHistory([...history, { plan: result, swap }]);
+    setEditError('');
+    const result = applyScheduleEdit(plan, entries, change);
+    if (typeof result === 'string') return setEditError(result);
+    let notice;
+    if (change.kind === 'insert') {
+      const slot = result.slots.find(s => s.id === change.id && s.form === change.form)!;
+      const window = entries.find(p => p.id === change.id)?.preferredTime;
+      notice = `Добавлено · Ковёр № ${slot.mat} · ${slot.from}–${slot.to}`;
+      if (slot.to > plan.settings.to) notice += ' · Позже окончания фестиваля';
+      if (window && (slot.from < window.from || slot.to > window.to)) notice += ' · Вне желаемого времени';
+    }
+    setHistory([...history, { plan: result, change, notice }]);
     setSaved(false);
     setError('');
   }
@@ -57,7 +70,7 @@ export default function Editor({ initial, entries, roster, version }: {
   const total = selected.reduce((n,p) => n + (p.forms?.length ?? 0), 0);
 
   function update(patch: Partial<Settings>) {
-    if (!resetSwaps()) return;
+    if (!resetChanges()) return;
     const next = { ...settings, ...patch };
     if (Number.isInteger(next.mats) && next.mats > 0) next.groupMat = Math.min(next.groupMat, next.mats);
     setSettings(next);
@@ -70,7 +83,7 @@ export default function Editor({ initial, entries, roster, version }: {
     const message = settingsError(settings);
     setError(message);
     setSaved(false);
-    if (!message && resetSwaps()) setPreview({ settings, roster, slots: distribute(entries, settings) });
+    if (!message && resetChanges()) setPreview({ settings, roster, slots: distribute(entries, settings) });
   }
 
   async function save() {
@@ -78,7 +91,7 @@ export default function Editor({ initial, entries, roster, version }: {
     if (message) return setError(message);
     setSaving(true);
     const result = await saveSchedule(settings, publishing ? {
-      roster, version, generate: !!preview, swaps: history.map(item => item.swap),
+      roster, version, generate: !!preview, changes: history.map(item => item.change),
     } : undefined).catch(() => ({ error: 'Не удалось сохранить. Повторите попытку.' }));
     setSaving(false);
     setError(result.error);
@@ -86,7 +99,7 @@ export default function Editor({ initial, entries, roster, version }: {
       setPreview(undefined);
       setHistory([]);
       setSelectedCell(null);
-      setSwapError('');
+      setEditError('');
       setSaved(true);
     }
   }
@@ -177,28 +190,28 @@ export default function Editor({ initial, entries, roster, version }: {
       {!plan ? <p>Нажмите «Распределить», чтобы увидеть расписание перед сохранением.</p> : (
         <>
           {(!sameSettings(settings, plan.settings) || plan.roster !== roster) && (
-            <p className="adm-fail" role="alert">Настройки или заявки изменились. Ниже сохранённое расписание. Распределите заново, чтобы его обновить.</p>
+            <p className="adm-fail" role="alert">Настройки или заявки изменились. Можно добавить отдельное выступление без пересчёта остальных.</p>
           )}
           <div className="sch-swap-tools">
-            <span role="status" className={swapError || error ? 'adm-fail' : undefined}>
-              {swapError || error || (selectedCell !== null
+            <span role="status" className={editError || error ? 'adm-fail' : undefined}>
+              {editError || error || (selectedCell !== null
                 ? `Ковёр ${plan.slots[selectedCell].mat}, ${plan.slots[selectedCell].from} · Выберите второе выступление`
-                : 'Перетащите выступление на другое или нажмите на две ячейки по очереди.')}
+                : last?.notice ?? 'Перетащите выступление на другое или нажмите на две ячейки по очереди.')}
             </span>
             {selectedCell !== null && <button className="adm-send" onClick={() => setSelectedCell(null)}>Снять выбор</button>}
             {history.length > 0 && <>
               <button className="adm-send" disabled={saving} onClick={() => {
                 setHistory(history.slice(0, -1));
                 setSelectedCell(null);
-                setSwapError('');
+                setEditError('');
                 setError('');
-              }}>Отменить обмен</button>
+              }}>{last?.change.kind === 'insert' ? 'Отменить добавление' : 'Отменить обмен'}</button>
               <button className="adm-btn" disabled={saving} onClick={save}>{saving ? 'Сохраняем…' : 'Сохранить и опубликовать'}</button>
             </>}
           </div>
-          <Board entries={entries} plan={plan} disabled={saving} selected={selectedCell}
+          <Board insert={(id, form) => apply({ kind: 'insert', id, form })} entries={entries} plan={plan} disabled={saving} selected={selectedCell}
             select={i => {
-              setSwapError('');
+              setEditError('');
               if (selectedCell === null) setSelectedCell(i);
               else exchange(selectedCell, i);
             }} exchange={exchange} />
@@ -208,7 +221,8 @@ export default function Editor({ initial, entries, roster, version }: {
   );
 }
 
-function Board({ entries, plan, disabled, selected, select, exchange }: {
+function Board({ entries, plan, disabled, selected, select, exchange, insert }: {
+  insert: (id: string, form: number) => void;
   entries: Entry[]; plan: Plan; disabled: boolean; selected: number | null;
   select: (i: number) => void; exchange: (a: number, b: number) => void;
 }) {
@@ -218,12 +232,18 @@ function Board({ entries, plan, disabled, selected, select, exchange }: {
   const byId = new Map(entries.map(p => [p.id, p]));
   const placed = new Set(slots.map(slot => slot.id + ':' + slot.form));
   const missing = entries.filter(p => settings.includeUnpaid || p.isPaid).flatMap(p => {
-    if (!p.forms?.length) return [title(p) + ' — нет форм в заявке'];
+    if (!p.forms?.length) return [<li key={p.id}>{title(p)} — нет форм в заявке</li>];
     return p.forms.flatMap((f, i) => {
       if (placed.has(p.id + ':' + i)) return [];
       const time = p.preferredTime;
-      return [title(p) + ' · ' + f.description + (time
-        ? ' — нет места в интервале ' + time.from + '–' + time.to : ' — нет свободного времени')];
+      return [
+        <li key={p.id + ':' + i}>
+          <span>{title(p)} · {f.description}{time && ` · Желаемое время ${time.from}–${time.to}`}</span>
+          <button type="button" className="adm-send" disabled={disabled} onClick={() => insert(p.id, i)}>
+            Засунуть в расписание
+          </button>
+        </li>,
+      ];
     });
   });
   const times = [...new Set([...slots.map(s => s.from), ...settings.breaks.map(b => b.from)])].sort();
@@ -235,7 +255,7 @@ function Board({ entries, plan, disabled, selected, select, exchange }: {
       {missing.length > 0 && (
         <details open className="sch-warning">
           <summary>Не распределено · {missing.length}</summary>
-          <ul>{missing.map((text,i) => <li key={i}>{text}</li>)}</ul>
+          <ul>{missing}</ul>
         </details>
       )}
       <div className="adm-table-wrap">
