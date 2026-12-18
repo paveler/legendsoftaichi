@@ -103,6 +103,7 @@ export default function Editor({ initial, entries, roster }: {
               ? `Группы выступают с ${settings.groupStart} на ковре № ${settings.groupMat}. Личные выступления начнутся после групп, не раньше ${settings.from}.`
               : `Группы выступают одним блоком на ковре № ${settings.groupMat} с ${settings.groupStart || settings.from}.`
             : 'Группы и участники распределяются по всем коврам.'}</span>
+          {settings.groupsTogether && <span>Группы с желаемым временем выступают отдельно от блока на любом свободном ковре в своём интервале.</span>}
         </div>
         <div className="sch-line">
           <b>Перерывы на всех коврах</b>

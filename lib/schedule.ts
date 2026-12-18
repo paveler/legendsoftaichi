@@ -64,6 +64,11 @@ function person(name: string) {
     .sort().join(' ');
 }
 
+// Группа со своим окном участвует в общем распределении, включая обмен слотами.
+function inGroupBlock(p: Entry, s: Settings) {
+  return s.groupsTogether && p.role === 'group' && !p.preferredTime;
+}
+
 function performers(p: Entry) {
   const names = p.role === 'group' ? p.members : [p.fullName];
   const keys = new Set(names.map(person).filter(Boolean));
@@ -152,7 +157,7 @@ function separateNeighbors(slots: Slot[], entries: Entry[], names: Map<string, S
     const length = minutes(a.to) - minutes(a.from);
     const b = slots.find(candidate =>
       candidate.from !== a.from && minutes(candidate.to) - minutes(candidate.from) === length &&
-      (!s.groupsTogether || byId.get(a.id)!.role === byId.get(candidate.id)!.role) &&
+      inGroupBlock(byId.get(a.id)!, s) === inGroupBlock(byId.get(candidate.id)!, s) &&
       fits(a, candidate) && fits(candidate, a));
     if (!b) continue;
     const { from, to, mat } = a;
@@ -168,17 +173,17 @@ function place(entries: Entry[], s: Settings, names: Map<string, Set<string>>, r
   const people = new Map<string, Interval[]>();
   const groupStart = minutes(s.groupsTogether && s.groupStart ? s.groupStart : s.from);
   const tasks = entries.flatMap(p => {
-    const group = p.role === 'group';
+    const dedicated = inGroupBlock(p, s);
     const calendars = [...names.get(p.id)!].map(key => {
       if (!people.has(key)) people.set(key, []);
       return people.get(key)!;
     });
-    const start = group ? groupStart : minutes(s.from);
+    const start = dedicated ? groupStart : minutes(s.from);
     const end = minutes(p.preferredTime?.to ?? s.to);
     return (p.forms ?? []).map((f, form) => ({
       name: p.fullName, school: p.school ?? '', groupSize: p.role === 'group' ? p.members.length : 0,
       description: f.description, weapon: f.type === 'weapon',
-      id: p.id, form, duration: p.duration ?? s.duration, dedicated: group && s.groupsTogether, calendars, constrained: !!p.preferredTime,
+      id: p.id, form, duration: p.duration ?? s.duration, dedicated, calendars, constrained: !!p.preferredTime,
       start: p.preferredTime ? Math.max(start, minutes(p.preferredTime.from)) : start,
       end: Math.min(minutes(s.to), end),
     }));
@@ -192,7 +197,7 @@ function place(entries: Entry[], s: Settings, names: Map<string, Set<string>>, r
   let groupBlockOpen = false;
   let soloStart = minutes(s.from);
   for (const task of tasks) {
-    // Между группами с разными временными окнами не вставляем личные выступления.
+    // Промежутки внутри группового блока оставляем свободными.
     // До первого и после последнего выступления ковёр доступен всем.
     if (groupBlockOpen && !task.dedicated) {
       const calendar = mats[s.groupMat - 1];
